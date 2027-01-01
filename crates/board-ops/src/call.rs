@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::Board;
 use crate::host::{Hosted, Memo, PluginError, Settings, Variables};
-use crate::plugins::{Plugins, refresh_hint};
+use crate::plugins::{Plugins, ResolvedPlugin, offered_of, refresh_hint};
 use crate::refresh::Refreshed;
 
 pub use failed::CallFailed;
@@ -38,8 +38,20 @@ impl Board {
         memo: &Rc<Memo>,
     ) -> Result<CallReport, CallFailed> {
         plugins.environment.depth()?;
-        let offered = self.offered();
-        let chosen = board_plugin::choose(offered, &self.config().plugins, target)?;
+        let resolved = self.resolved_plugins();
+        if let Target::Named { plugin, .. } = target
+            && let Some(message) = (resolved.iter())
+                .find(|entry| entry.refused_name() == Some(plugin))
+                .and_then(ResolvedPlugin::refused_error)
+        {
+            return Err(CallFailed::BadPlugin {
+                plugin: plugin.clone(),
+                message: message.to_owned(),
+            });
+        }
+        let offered = offered_of(&resolved);
+        let enabled = self.effective_enabled(&resolved);
+        let chosen = board_plugin::choose(offered, &enabled, target)?;
         let read_only = (chosen.capability().annotations.as_ref())
             .and_then(|annotations| annotations.read_only_hint)
             == Some(true);
@@ -95,7 +107,7 @@ impl Board {
             error => error,
         })?;
         self.trace.borrow_mut().started(Vec::new());
-        let mut report = self.hosted(&chosen, chosen.index, input, plugins, memo)?;
+        let mut report = self.hosted(&chosen, &resolved[chosen.index], input, plugins, memo)?;
         (report.warnings).splice(0..0, (chosen.warnings.into_iter()).chain(newer));
         Ok(report)
     }
@@ -123,12 +135,12 @@ impl Board {
             .collect())
     }
 
-    /// Runs the chosen capability of the built-in plugin at `index` in this
-    /// process, and checks what it returns against its output schema.
+    /// Runs the chosen capability of `resolved` in this process, and checks
+    /// what it returns against its output schema.
     fn hosted(
         &self,
         chosen: &Chosen,
-        index: usize,
+        resolved: &ResolvedPlugin,
         input: Value,
         plugins: &Plugins<'_>,
         memo: Rc<Memo>,
@@ -171,7 +183,7 @@ impl Board {
             reason,
             stderr: Vec::new(),
         };
-        let output = match self.built_in.0[index].call(&host, capability, input) {
+        let output = match resolved.call(&host, capability, input) {
             Ok(output) => board_plugin::output(chosen, output).map_err(bad)?,
             Err(PluginError {
                 code,

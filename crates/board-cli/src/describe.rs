@@ -6,10 +6,10 @@
 use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use board_model::{Code, RecordType, Refusal, RefusalCode};
-use board_ops::{BuiltIn, MountsAt};
+use board_model::{Code, RecordType, RefusalCode};
+use board_ops::MountsAt;
 use clap::{Args, Subcommand};
 use crumbkit::commands::{self, COMMANDS_LIST, CommandsList};
 use crumbkit::schemas::{self, SCHEMAS_LIST, SchemasList};
@@ -84,15 +84,23 @@ Examples:
 pub(crate) fn grafted(
     arguments: &[OsString],
     context: &Context,
-    start: Result<PathBuf, Box<Refusal>>,
+    (personal, directories, through): (bool, &[OsString], Option<&OsString>),
     view: crumbkit::Run,
     traced: &mut Traced,
-) -> (Tool, Vec<String>, crumbkit::Run) {
-    let opened = start.and_then(|start| context.open(&start, MountsAt::Pins));
+) -> (Tool, Vec<String>, crumbkit::Run, Option<PathBuf>) {
+    let base = if personal {
+        context.personal()
+    } else {
+        Ok(context.start.clone())
+    };
+    let start = base.and_then(|base| crate::run::entered(&base, directories));
+    let through = through.map(|root| context.start.join(root));
+    let opened =
+        start.and_then(|start| context.open_through(&start, MountsAt::Pins, through.as_deref()));
     let mut board = match opened {
         Ok((board, _)) => board,
         Err(refusal) if refusal.code == RefusalCode::Board(Code::ConfigNotFound) => {
-            return (TOOL, Vec::new(), view);
+            return (TOOL, Vec::new(), view, None);
         }
         Err(refusal) => {
             let note = format!(
@@ -100,10 +108,12 @@ pub(crate) fn grafted(
                 refusal.code.as_str(),
                 refusal.message
             );
-            return (TOOL, vec![note], view);
+            return (TOOL, vec![note], view, None);
         }
     };
+    let board_root = Some(board.repository().path().to_path_buf());
     board.build_in(context.built_in.0);
+    board.with_user_plugins(graft::user_plugins(context));
     let listing = std::time::Instant::now();
     let (grafted, notes) = graft::enabled(&board);
     traced.trace.add("plugin.list", listing);
@@ -118,7 +128,7 @@ pub(crate) fn grafted(
     let parsed = crumbkit::try_parse_to::<graft::Parsed>(sink, command, &tool, arguments);
     // The line parsed against Board's own tree, so it parses with more leaves.
     let view = parsed.map_or(view, |(_, view)| view);
-    (tool, notes, view)
+    (tool, notes, view, board_root)
 }
 
 /// `board commands <command>`, with the commands of `tool` and `notes`
@@ -144,13 +154,15 @@ fn noted(mut output: Output, notes: Vec<String>) -> Output {
 }
 
 /// `board schemas <command>`, as [`commands()`] reads `tool` and `notes`,
-/// where `schemas show` also serves the record types `built_in` ships.
+/// where `schemas show` also serves the record types user-global and built-in
+/// plugins ship.
 pub(crate) fn schemas(
     printer: Printer,
     tool: &Tool,
     command: &SchemasCommand,
     notes: Vec<String>,
-    built_in: BuiltIn,
+    context: &Context,
+    board_root: Option<&Path>,
 ) -> Output {
     let mut view = printer.view;
     match command {
@@ -159,7 +171,7 @@ pub(crate) fn schemas(
             noted(Printer { view }.kit(SCHEMAS_LIST, listed), notes)
         }
         SchemasCommand::Show(args) => {
-            let shown = show(&mut view, tool, args, built_in);
+            let shown = show(&mut view, tool, args, context, board_root);
             noted(Printer { view }.kit(SHOWN, Ok(shown)), notes)
         }
     }
@@ -198,7 +210,8 @@ fn show(
     run: &mut crumbkit::Run,
     tool: &Tool,
     args: &SchemasShow,
-    built_in: BuiltIn,
+    context: &Context,
+    board_root: Option<&Path>,
 ) -> Batch<Shown, crumbkit::Error> {
     let served = schemas::documents(run.command(), tool);
     let mut shipped: Option<Vec<(RecordType, Value)>> = None;
@@ -211,9 +224,8 @@ fn show(
         let schema = schema.or_else(|| {
             let record_type = id.parse::<RecordType>().ok()?;
             let shipped = shipped.get_or_insert_with(|| {
-                (built_in.0.iter())
-                    .flat_map(|plugin| plugin.schemas())
-                    .collect()
+                let user_dir = graft::user_plugins(context);
+                board_ops::available_schemas(board_root, user_dir.as_deref(), context.built_in)
             });
             (shipped.iter())
                 .find(|(shipped, _)| *shipped == record_type)

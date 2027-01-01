@@ -99,6 +99,7 @@ fn personal(context: &Context, start: &Path) -> Result<(InitReport, Personal), B
     let report = board_ops::init(start).map_err(|error| Box::new(refused(&error)))?;
     let (mut board, _) = context.open(&report.root, MountsAt::Pins)?;
     board.build_in(context.built_in.0);
+    board.with_user_plugins(crate::graft::user_plugins(context));
     let commands = crate::alias::commands();
     let commands: Vec<&str> = commands.iter().map(String::as_str).collect();
     let cache = context.cache.as_deref();

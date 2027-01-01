@@ -140,9 +140,8 @@ fn shipped(external: &External, context: &Context) -> Vec<Manifest> {
     let Some(word) = word else {
         return Vec::new();
     };
-    let manifests: Vec<Manifest> = (context.built_in.0.iter())
-        .map(|plugin| plugin.manifest())
-        .collect();
+    let user_dir = crate::graft::user_plugins(context);
+    let manifests = board_ops::available_manifests(user_dir.as_deref(), context.built_in);
     let names: Vec<_> = (named(&manifests, word).into_iter())
         .map(|manifest| manifest.name.clone())
         .collect();
@@ -151,7 +150,7 @@ fn shipped(external: &External, context: &Context) -> Vec<Manifest> {
         .collect()
 }
 
-/// The `board call` line of a built-in plugin's name and capability when no
+/// The `board call` line of a user-global or built-in plugin's name and capability when no
 /// enabled plugin took the word, as when no board opens or the board does
 /// not enable the plugin, so the call reports why it cannot run.
 fn built_in(arguments: &[OsString], external: &External, context: &Context) -> Option<Resolved> {
@@ -159,8 +158,11 @@ fn built_in(arguments: &[OsString], external: &External, context: &Context) -> O
         return None;
     }
     let capability = external.rest.first()?.to_str()?;
-    let named =
-        (context.built_in.0.iter()).any(|plugin| answers_to(&plugin.manifest(), &external.alias));
+    let user_dir = crate::graft::user_plugins(context);
+    let manifests = board_ops::available_manifests(user_dir.as_deref(), context.built_in);
+    let named = manifests
+        .iter()
+        .any(|manifest| answers_to(manifest, &external.alias));
     if !named || capability.starts_with('-') {
         return None;
     }
@@ -207,7 +209,7 @@ fn read(arguments: &[OsString], context: &Context) -> (Option<External>, Option<
 
 /// `arguments` read by Board's root with any first word admitted, or `None`
 /// when they do not read.
-fn loose(arguments: &[OsString]) -> Option<ArgMatches> {
+pub(crate) fn loose(arguments: &[OsString]) -> Option<ArgMatches> {
     let root = (Cli::command().allow_external_subcommands(true))
         .disable_help_flag(true)
         .disable_help_subcommand(true)
@@ -308,6 +310,7 @@ fn enabled(context: &Context, directories: &[OsString], personal: bool) -> Optio
     match context.open(&start, MountsAt::Pins) {
         Ok((mut board, _)) => {
             board.build_in(context.built_in.0);
+            board.with_user_plugins(crate::graft::user_plugins(context));
             Some(board.aliases())
         }
         Err(refusal) if refusal.code == RefusalCode::Board(Code::ConfigNotFound) => None,

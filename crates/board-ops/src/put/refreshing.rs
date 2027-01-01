@@ -16,9 +16,12 @@ use crate::types::schema_at;
 /// its records have, each plugin planned once.
 #[derive(Debug, Default)]
 pub(crate) struct Refreshing {
-    /// Each type an enabled built-in plugin ships, with the plugin's index,
+    /// Resolved plugins and each type an enabled plugin ships, with its index,
     /// read on the first lookup.
-    shipped: Option<HashMap<RecordType, usize>>,
+    shipped: Option<(
+        Vec<crate::plugins::ResolvedPlugin>,
+        HashMap<RecordType, usize>,
+    )>,
     planned: HashSet<usize>,
     lines: Vec<Line>,
     failed: Option<RefreshFailed>,
@@ -56,7 +59,7 @@ impl Schemas<'_> {
     /// against the board's copies and the batch's schema lines.
     pub(super) fn hold_back(&mut self, board: &Board, record_type: &RecordType) {
         if let Some(refresh) = &mut self.refresh {
-            let shipped = (refresh.shipped).get_or_insert_with(|| board.shipped_types());
+            let (_, shipped) = (refresh.shipped).get_or_insert_with(|| board.shipped_types());
             if let Some(&index) = shipped.get(record_type) {
                 refresh.planned.insert(index);
             }
@@ -104,19 +107,22 @@ impl Board {
         refreshing: &mut Refreshing,
         record_type: &RecordType,
     ) -> Vec<(RecordType, Schema)> {
-        let shipped = (refreshing.shipped).get_or_insert_with(|| self.shipped_types());
+        let (resolved, shipped) = (refreshing.shipped).get_or_insert_with(|| self.shipped_types());
         let Some(&index) = shipped.get(record_type) else {
             return Vec::new();
         };
         if !refreshing.planned.insert(index) || refreshing.failed.is_some() {
             return Vec::new();
         }
-        let plugin = self.built_in.0[index];
+        let plugin = &resolved[index];
         let schemas = plugin.schemas();
         if self.stale(&schemas).is_empty() {
             return Vec::new();
         }
-        match self.plan(&plugin.manifest().name, &schemas) {
+        let Some(manifest) = plugin.manifest() else {
+            return Vec::new();
+        };
+        match self.plan(&manifest.name, &schemas) {
             Ok(Planned::Lines(lines)) => (lines.into_iter())
                 .map(|(line, compiled)| {
                     let record_type = line.record_type.clone();

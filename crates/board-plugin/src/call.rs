@@ -266,20 +266,18 @@ pub fn output(chosen: &Chosen, output: Value) -> Result<Value, BadOutput> {
         .map_err(|source| BadOutput::Output { source })
 }
 
-/// The variables of the usage log (docs/architecture/usage-log.md) that a
-/// plugin inherits when Board did, so a Board the plugin runs writes its
-/// line to the same log. `BOARD_USAGE_LOG`, which turns it off, is passed
-/// with every other tool's switch ([`switch::is_usage_log_switch`]).
-const USAGE_LOG: [&str; 3] = ["XDG_STATE_HOME", "TRACEPARENT", "TRACESTATE"];
+/// Inherited Board and usage-log variables passed to every plugin.
+const USAGE_LOG: [&str; 4] = [
+    "XDG_STATE_HOME",
+    "TRACEPARENT",
+    "TRACESTATE",
+    "BOARD_PLUGINS_DIR",
+];
 
-/// The only variables a plugin sees: those `pass` names, Board's own, and
-/// every tool's usage-log switch ([`switch::is_usage_log_switch`]), once.
-/// Board's own come last, so a name in `pass` cannot replace one.
-/// `BOARD_PLUGIN` names the plugin, so a Board it
-/// runs knows who asks, or keeps naming the outer plugin when this Board
-/// already runs inside one, so a plugin cannot shed its name by calling
-/// another. When this run is recorded, the trace variables name it as the
-/// parent of a Board the plugin runs, in place of the inherited ones.
+/// The only variables a plugin sees: `pass`, Board's own, and every tool's
+/// usage-log switch ([`switch::is_usage_log_switch`]). Board's own come last
+/// so `pass` cannot override them; `BOARD_PLUGIN` keeps the outer plugin name
+/// when nested, and recorded runs replace inherited trace variables.
 fn environment<'a>(
     inherited: &'a Environment,
     pass: &'a [VariableName],

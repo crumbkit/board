@@ -87,9 +87,10 @@ impl Listed {
     fn of(plugin: &PluginEntry) -> Self {
         let code = plugin.code();
         let status = Health(code.map_or(Status::Ok, Status::Degraded));
-        let manifest = match &plugin.state {
-            PluginState::Installed(manifest) => Some(manifest),
-            PluginState::NotInstalled | PluginState::Starlark => None,
+        let (manifest, message) = match &plugin.state {
+            PluginState::Installed(manifest) => (Some(manifest), None),
+            PluginState::Refused(reason) => (None, Some(reason.clone())),
+            PluginState::NotInstalled | PluginState::Starlark => (None, None),
         };
         let offers: Vec<String> = (manifest.iter())
             .flat_map(|manifest| &manifest.capabilities)
@@ -124,7 +125,7 @@ impl Listed {
             code: code.map(Code::as_str),
             description: manifest.map(|manifest| manifest.description.clone()),
             enabled: plugin.enabled,
-            message: None,
+            message,
             metadata: manifest.map(|manifest| json!(manifest.metadata)),
             name: plugin.name.clone(),
             offers,

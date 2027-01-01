@@ -13,7 +13,7 @@ use board_plugin::{Installed, MANIFEST_FILE, Manifest, Target};
 use crate::check::findings::{Kept, beneath, findings};
 use crate::check::{CheckError, CheckReport, Finding};
 use crate::host::warning_line;
-use crate::plugins::refresh_hint;
+use crate::plugins::{ResolvedPlugin, offered_of, refresh_hint};
 use crate::snapshot::Need;
 use crate::starlark::{record_path, unrun_copy};
 use crate::{Board, Plugins};
@@ -65,9 +65,11 @@ impl Board {
         let index = self.index(plugins.cache)?;
         let snapshot = self.snapshot(index, scope, Need::CHECK)?;
         let mut report = self.leave_out(snapshot.report);
-        let offered = self.offered();
-        let stale = self.stale_copies(&offered, scope, &mut report.findings);
-        let checking = self.checking(offered);
+        let resolved = self.resolved_plugins();
+        let enabled = self.effective_enabled(&resolved);
+        let offered = offered_of(&resolved);
+        let stale = self.stale_copies(&offered, &enabled, scope, &mut report.findings);
+        let checking = Self::checking(offered, &enabled);
         if checking.is_empty() {
             return Ok(report);
         }
@@ -96,11 +98,11 @@ impl Board {
             // A check whose call another plugin's claim on the name refuses
             // runs no code of the plugin and uses no findings kept from it,
             // so there is no code to warn about.
-            if !contested {
+            if !contested && !resolved[index].is_board_local() {
                 (report.warnings).extend(self.copy_warning(&manifest.name));
             }
             let view = view.as_ref().filter(|_| !contested);
-            let called = self.plugin_findings(&manifest, index, scope, view, &plugins);
+            let called = self.plugin_findings(&manifest, &resolved[index], scope, view, &plugins);
             match called {
                 Ok(Kept { findings, dropped }) => {
                     let plugin = manifest.name.to_string();
@@ -144,24 +146,19 @@ impl Board {
             .then(|| warning_line(&unrun_copy(name.as_str())))
     }
 
-    /// What decides the findings of the built-in plugin at `index` beside
-    /// the board and the Board build: the code it ships.
-    fn code_of(&self, index: usize) -> Vec<String> {
-        let shipped = self.built_in.0[index].starlark();
-        let modules = shipped.map_or(&[][..], |shipped| shipped.modules);
-        let files = (shipped
-            .map(|shipped| ("main.star", shipped.source))
-            .into_iter())
-        .chain(modules.iter().copied());
-        files
+    /// What decides the findings of `resolved` beside the board and the Board
+    /// build: the Starlark code it holds.
+    fn code_of(resolved: &ResolvedPlugin) -> Vec<String> {
+        resolved
+            .code_files()
+            .into_iter()
             .map(|(file, text)| format!("{file} {}", Digest::of(text.as_bytes()).hex()))
             .collect()
     }
 
-    /// Each plugin in `offered` that the board enables and that declares a
+    /// Each plugin in `offered` that `enabled` enables and that declares a
     /// check.
-    fn checking(&self, offered: Vec<Installed>) -> Vec<Checking> {
-        let enabled = &self.config().plugins;
+    fn checking(offered: Vec<Installed>, enabled: &[PluginName]) -> Vec<Checking> {
         let former: Vec<PluginName> = (offered.iter())
             .flat_map(|one| one.manifest.former_names.clone())
             .collect();
@@ -189,6 +186,7 @@ impl Board {
     fn stale_copies(
         &self,
         offered: &[Installed],
+        enabled: &[PluginName],
         scope: Option<&LogicalPath>,
         findings: &mut Vec<Finding>,
     ) -> Vec<PluginName> {
@@ -196,7 +194,7 @@ impl Board {
         let mut stale = Vec::new();
         for installed in offered {
             let manifest = &installed.manifest;
-            if manifest.enabling(&self.config().plugins).is_none() {
+            if manifest.enabling(enabled).is_none() {
                 continue;
             }
             let problems = self.stale_problems(reader, &installed.schemas);
@@ -251,7 +249,7 @@ impl Board {
     fn plugin_findings(
         &self,
         manifest: &Manifest,
-        index: usize,
+        resolved: &ResolvedPlugin,
         scope: Option<&LogicalPath>,
         view: Option<&View>,
         plugins: &Plugins<'_>,
@@ -264,7 +262,7 @@ impl Board {
             let types: Vec<&str> = check.types.iter().map(RecordType::as_str).collect();
             let entries = view.typed_entries(&types).ok()?;
             let head = self.repository().head().ok()?.map(|id| id.to_string());
-            let code = self.code_of(index);
+            let code = Self::code_of(resolved);
             let named = (plugin, version, self.build, code, head, entries);
             let bytes = serde_json::to_vec(&named).expect("strings always serialize");
             Some((view, Digest::of(&bytes).hex()))

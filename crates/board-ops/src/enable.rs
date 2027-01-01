@@ -13,6 +13,7 @@ use crate::Board;
 use crate::board::config_file;
 use crate::check::CheckError;
 use crate::enable::listing::listing;
+use crate::plugins::offered_of;
 use crate::put::{Expect, Failure, PutError, PutReport, Removal, Schemas};
 use crate::query::INNER_QUERY_TIME;
 use crate::snapshot::Need;
@@ -68,13 +69,24 @@ impl Board {
     ) -> Result<EnableReport, EnableError> {
         // A former name enables the renamed plugin under the name given, which
         // a board's `plugins` reaches it by (docs/plugins/calling/commands.md).
+        let resolved = self.resolved_plugins();
+        if let Some(reason) = (resolved.iter())
+            .find(|entry| entry.refused_name() == Some(name))
+            .and_then(|entry| entry.refused_error())
+        {
+            return Err(EnableError::BadPlugin {
+                reason: reason.to_owned(),
+            });
+        }
+        let enabled = self.effective_enabled(&resolved);
         let named = |installed: &Installed| {
             installed.manifest.name == *name || installed.manifest.former_names.contains(name)
         };
-        let (found, others): (Vec<_>, Vec<_>) = (self.offered().into_iter()).partition(named);
+        let (found, others): (Vec<_>, Vec<_>) =
+            (offered_of(&resolved).into_iter()).partition(named);
         let found = (found.into_iter().next())
             .ok_or_else(|| EnableError::NotInstalled { name: name.clone() })?;
-        self.alias_free(name, &found.manifest, commands, others)?;
+        Self::alias_free(name, &found.manifest, commands, others, &enabled)?;
         let lock = self.repositories().lock(LOCK_WAIT)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let (mut prepared, mut replaced) = (Vec::new(), Vec::new());
@@ -154,17 +166,17 @@ impl Board {
     /// built-in commands, or the name or alias of an enabled plugin among
     /// `others`.
     fn alias_free(
-        &self,
         name: &PluginName,
         manifest: &Manifest,
         commands: &[&str],
         others: Vec<Installed>,
+        enabled: &[PluginName],
     ) -> Result<(), EnableError> {
         let Some(alias) = &manifest.alias else {
             return Ok(());
         };
         let other = || {
-            let enabled = self.aliased(others);
+            let enabled = Self::aliased(others, enabled);
             let named = (enabled.iter()).find(|other| other.name.as_str() == alias.as_str());
             if let Some(other) = named {
                 return Some(format!(
@@ -263,6 +275,8 @@ impl Board {
 pub enum EnableError {
     #[error("no plugin named {name} is installed")]
     NotInstalled { name: PluginName },
+    #[error("{reason}")]
+    BadPlugin { reason: String },
     #[error(
         "the {name} plugin ships {record_type}, whose path in the board, {}, is too long; shorten the type's name",
         record_type.schema_path()
@@ -311,7 +325,7 @@ impl EnableError {
     pub fn code(&self) -> Code {
         match self {
             Self::NotInstalled { .. } => Code::PluginNotInstalled,
-            Self::Schema { .. } => Code::PluginBadManifest,
+            Self::BadPlugin { .. } | Self::Schema { .. } => Code::PluginBadManifest,
             Self::Newer { .. } => Code::PluginSchemaNewer,
             Self::AliasConflict { .. } => Code::PluginAliasConflict,
             Self::Changed { .. } => Code::PutStale,

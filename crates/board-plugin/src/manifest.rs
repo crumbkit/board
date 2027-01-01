@@ -18,12 +18,14 @@ use board_validate::{Schema, SchemaError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+mod filter;
 mod programs;
+pub use filter::{MetaFilter, MetaFilterError};
 pub use programs::{Declaration, Filled, InputError, Kind, ProgramName, Programs, Runs};
 
 /// Board's own variables, which it sets for every plugin (`env` may name none).
 /// Tool usage-log switches (`call::switch`) are also inherited once.
-pub(crate) const PASSED: [&str; 18] = [
+pub(crate) const PASSED: [&str; 19] = [
     "PATH",
     "HOME",
     "LANG",
@@ -38,6 +40,7 @@ pub(crate) const PASSED: [&str; 18] = [
     "BOARD_PLUGIN",
     "BOARD_BIN",
     "BOARD_CHECK",
+    "BOARD_PLUGINS_DIR",
     "XDG_STATE_HOME",
     "TRACEPARENT",
     "TRACESTATE",
@@ -155,6 +158,12 @@ impl TryFrom<String> for Version {
     }
 }
 
+impl Default for Version {
+    fn default() -> Self {
+        Self("0.0.0".to_owned())
+    }
+}
+
 impl From<Version> for String {
     fn from(version: Version) -> Self {
         version.0
@@ -223,7 +232,9 @@ struct RawManifest {
     #[serde(rename = "$type")]
     tag: String,
     name: PluginName,
+    #[serde(default)]
     version: Version,
+    #[serde(default)]
     description: String,
     #[serde(default)]
     alias: Option<Alias>,
@@ -322,16 +333,23 @@ fn check_of(
     }))
 }
 
-/// An MCP Tool object (MCP 2025-11-25), with `description` and both schemas
-/// required, and `icons` and `execution` refused.
+fn object_schema() -> StrictValue {
+    StrictValue(serde_json::json!({"type": "object"}))
+}
+
+/// An MCP Tool object (MCP 2025-11-25); `description` defaults to empty, both
+/// schemas default to `{"type": "object"}`, and `icons` and `execution` are refused.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct RawCapability {
     name: CapabilityName,
     #[serde(default)]
     title: Option<String>,
+    #[serde(default)]
     description: String,
+    #[serde(default = "object_schema")]
     input_schema: StrictValue,
+    #[serde(default = "object_schema")]
     output_schema: StrictValue,
     #[serde(default)]
     annotations: Option<Annotations>,
@@ -620,48 +638,6 @@ impl fmt::Display for Side {
             Self::Output => "outputSchema",
         })
     }
-}
-
-/// `<key>=<value>`: metadata holding `key` whose value is the string
-/// `value`. A capability's `_meta` answers for a key it holds; the plugin's
-/// `metadata` answers for the rest.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MetaFilter {
-    key: String,
-    value: String,
-}
-
-impl MetaFilter {
-    fn matches(&self, capability: &Map<String, Value>, plugin: &Map<String, Value>) -> bool {
-        capability
-            .get(&self.key)
-            .or_else(|| plugin.get(&self.key))
-            .and_then(Value::as_str)
-            == Some(self.value.as_str())
-    }
-}
-
-impl FromStr for MetaFilter {
-    type Err = MetaFilterError;
-
-    fn from_str(text: &str) -> Result<Self, MetaFilterError> {
-        match text.split_once('=') {
-            Some((key, value)) if !key.is_empty() => Ok(Self {
-                key: key.to_owned(),
-                value: value.to_owned(),
-            }),
-            _ => Err(MetaFilterError {
-                text: text.to_owned(),
-            }),
-        }
-    }
-}
-
-/// Text that is not `<key>=<value>`.
-#[derive(Debug, thiserror::Error)]
-#[error("{text:?} is not <key>=<value> with a non-empty key")]
-pub struct MetaFilterError {
-    text: String,
 }
 
 /// A manifest Board refuses.

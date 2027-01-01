@@ -323,3 +323,27 @@ pub fn run_shipped(
     ran.map(|ran| ran.output)
         .map_err(|refusal| as_plugins(plugin, *refusal))
 }
+
+/// Runs a dynamically loaded folder plugin's `capability` from `code`,
+/// optionally warning when the board holds an unrun legacy copy at
+/// `/plugins/<name>/plugin`.
+pub(crate) fn run_loaded(
+    host: &dyn Host,
+    code: &Loaded,
+    (capability, input): (&str, &Value),
+    offered: Offered<'_>,
+    warn_copy: bool,
+) -> Result<Value, PluginError> {
+    let plugin = code.name.as_str();
+    if warn_copy && holds_copy(host, plugin) {
+        host.warn(&unrun_copy(plugin));
+    }
+    let ran = (|| {
+        let limits = limits(&offered);
+        let parsed = parse(host, code, &limits)?;
+        let call = (capability, input);
+        run_parsed(host, (code, &parsed, &[]), call, offered, &limits)
+    })();
+    ran.map(|ran| ran.output)
+        .map_err(|refusal| as_plugins(plugin, *refusal))
+}
