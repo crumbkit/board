@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.8.0 (2027-01-01)
+
+### Breaking
+
+- `board self *` (`self usage`, `self runs`, `self figures`) is removed with
+  the move to `crumbkit 0.12.0` (#812). Board still writes its usage log to
+  `$XDG_STATE_HOME/board/usage.jsonl`; inspect that file directly with `jq`.
+- Push-based compliance scaffolding (`standards.toml`, `repo-standards.toml`,
+  `standards/`, `bin/gate-results`) and its CI compliance/file-size gates are
+  removed (#811, #812). Audit repositories with pull-based `trew` instead.
+- `board-cli/docs/commands.md` and the `released/` schema snapshots are
+  removed (#812); use `board commands list` and `board schemas show` instead.
+
+### Other changes
+
+- Upgrading from `0.7.0` keeps `INDEX_VERSION = 46` and needs no index
+  rebuild. Adopt `under` in `.board/board.json`'s `types`, `skill`/`overrides`
+  on `workflow/workflow/v1`, or `overrides`/`waive` on `rules/rule/v2` only
+  once every machine sharing that board runs `0.8.0`.
+- First-class user-global and board-local Starlark plugins (#809): plugins in
+  `~/.config/board/plugins/<name>/` (or `$BOARD_PLUGINS_DIR`) and
+  `/plugins/<name>/` run as top-level `board <plugin> <capability>` commands
+  with precedence `board-local > user-global > built-in`. Minimal `plugin.json`
+  manifests may omit `version`, `description`, `inputSchema`, and
+  `outputSchema`; board-local plugins cannot declare external `programs`.
+- Mount discovery (#813): `types` items in `.board/board.json` accept an
+  optional `under` glob (such as `"/repos/*"`) to type existing Markdown and
+  JSON files inside mounted repositories without modifying them, falling back
+  to the root board's schemas during `board check`.
+- Skill-pointing workflows and 3-layer overlays (#813): `workflow/workflow/v1`
+  supports top-level or per-step `skill` paths (with `actor` defaulting to
+  `agent`), `overrides`, and `default`; `board workflow resolve --for <path>`
+  resolves `personal-overlay > personal > repo > default`; `--workflow` is
+  optional on `board workflow start`.
+- Rule overrides and waivers (#813): `rules/rule/v2` supports `overrides` and
+  `waive: true` so a personal board can replace or waive rules in mounted
+  repositories in `board rules for-path`.
+- Warm live-board reads are up to `1.75×` faster (#807) via `MOUNTS` `CROSS
+  JOIN`, lazy warm worktree loading, `search` SQL pushdown, skipping
+  `.git/index` in `Board::open`, and scoped/projected `board.records` queries.
+
 ## 0.7.0 (2027-01-01)
 
 Changes that can break an existing use:
