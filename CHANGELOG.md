@@ -1,7 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2027-01-01)
 
+Changes that can break an existing use:
+
+- Board runs only Starlark plugins, built in or held in a board under
+  `/plugins/<name>/`, and no longer starts plugin programs installed under
+  `~/.local/share/board/plugins`. Rewrite such a plugin in Starlark under the
+  board's `/plugins/<name>/` and run it with `board plugin run`.
+- `board put` no longer files or updates a `/tasks/board-*.md` task when it
+  writes a record with a warning. It still writes the record and prints each
+  warning, and a warning in its `--json` report has no `task` field.
+- `board put` no longer scans what it writes for credentials, except a file
+  it uploads to a configured store. `board sync` scans each commit it is
+  about to push with gitleaks, and pushes nothing when it finds a credential
+  or cannot finish the scan.
+- Board runs plugins on upstream Starlark 0.14.3, which has no cap on a
+  call's heap, so `board::plugin::run_memory` is gone. Plugin code that
+  builds a huge value can exhaust memory and end the command that runs it.
+
+Other changes:
+
+- The push that `board sync` makes no longer pushes tags or recurses into
+  submodules, and uses `--force-with-lease` so that it refuses to push over
+  a remote branch that moved after the fetch.
 - New releases no longer include a build for Intel Macs.
 - Text tables, such as `self runs list --long`, leave out a column that is
   empty in every row. `--fields` and `--json` still show it.
