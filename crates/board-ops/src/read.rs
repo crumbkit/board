@@ -102,7 +102,7 @@ impl Board {
             },
             found => (found?, path.clone()),
         };
-        let types = self.types_of(&location.board);
+        let types = self.types_for(&location);
         read_at(view, (location, &types), &named, true)
     }
 
@@ -114,7 +114,7 @@ impl Board {
         path: &LogicalPath,
     ) -> Result<GetReport, ReadError> {
         let location = self.locate_record_in(view, path)?;
-        let types = self.types_of(&location.board);
+        let types = self.types_for(&location);
         read_at(view, (location, &types), path, true)
     }
 
@@ -179,7 +179,7 @@ impl Board {
         };
         let mut listed: BTreeMap<String, Listed> = BTreeMap::new();
         let reader = &mut repository.reader();
-        let types = self.types_of(&location.board);
+        let types = self.types_for(&location);
         for entry in entries {
             let (name, below) = match location.object {
                 Object::Blob(_) if entry.path == location.path => {

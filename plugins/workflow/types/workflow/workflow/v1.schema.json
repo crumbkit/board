@@ -4,8 +4,19 @@
   "type": "object",
   "required": [
     "$type",
-    "title",
-    "steps"
+    "title"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "steps"
+      ]
+    },
+    {
+      "required": [
+        "skill"
+      ]
+    }
   ],
   "properties": {
     "$type": {
@@ -32,6 +43,22 @@
       "default": false,
       "description": "Whether it is the execute workflow of the records it applies to."
     },
+    "default": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether this workflow is the board's fallback default workflow."
+    },
+    "overrides": {
+      "type": "string",
+      "format": "board-ref",
+      "x-board-type": "workflow/workflow/v1",
+      "description": "A mounted board's workflow that this personal-board workflow replaces."
+    },
+    "skill": {
+      "type": "string",
+      "format": "board-ref",
+      "description": "Shorthand for a single-step agent workflow pointing to a skill Markdown file, such as `/skills/work/SKILL.md`."
+    },
     "approval": {
       "$ref": "#/$defs/Approval",
       "description": "How `workflow.approved` judges a change on this workflow that the owner approved to land."
@@ -50,9 +77,19 @@
     "Step": {
       "type": "object",
       "required": [
-        "name",
-        "actor",
-        "brief"
+        "name"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "brief"
+          ]
+        },
+        {
+          "required": [
+            "skill"
+          ]
+        }
       ],
       "additionalProperties": false,
       "description": "One step of a workflow.",
@@ -85,6 +122,11 @@
           "minLength": 1,
           "x-board-prose": true,
           "description": "The text the actor gets. `{task}`, `{change}`, `{step}` and `{<link key>}` are filled in."
+        },
+        "skill": {
+          "type": "string",
+          "format": "board-ref",
+          "description": "A skill Markdown file whose text the actor gets, such as `/skills/work/SKILL.md`."
         }
       }
     },

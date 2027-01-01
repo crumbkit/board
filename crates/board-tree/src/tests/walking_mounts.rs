@@ -47,7 +47,13 @@ impl Cache for Memory {
         self.trees.get(&tree).cloned()
     }
 
-    fn facts(&mut self, _: &Repository, _: &Source, entries: &[Entry]) -> Result<Facts, GitError> {
+    fn facts(
+        &mut self,
+        _: &Repository,
+        _: &Source,
+        _: &LogicalPath,
+        entries: &[Entry],
+    ) -> Result<Facts, GitError> {
         let pointing = |entry: &&Entry| self.pointing.contains(&entry.path);
         let left_out = (entries.iter())
             .filter(|entry| self.unknown.contains(&entry.path))

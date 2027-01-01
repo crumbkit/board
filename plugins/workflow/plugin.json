@@ -160,12 +160,11 @@
   "capabilities": [
     {
       "name": "start",
-      "description": "Start a change at /changes/<name> on a task, following a workflow, at its first step. Refused, writing nothing, when the task or the workflow is missing, the workflow has no steps or repeats a step name, or a change is already at that path.",
+      "description": "Start a change at /changes/<name> on a task, following a workflow (resolved automatically for the task when --workflow is left out), at its first step. Refused, writing nothing, when the task or the workflow is missing, the workflow has no steps or repeats a step name, or a change is already at that path.",
       "inputSchema": {
         "type": "object",
         "required": [
-          "task",
-          "workflow"
+          "task"
         ],
         "additionalProperties": false,
         "properties": {
@@ -177,7 +176,7 @@
           "workflow": {
             "type": "string",
             "format": "board-path",
-            "description": "The workflow the change follows, such as /workflows/development."
+            "description": "The workflow the change follows, such as /workflows/development; resolved for the task when left out."
           },
           "name": {
             "type": "string",
@@ -1098,6 +1097,98 @@
                 },
                 "message": {
                   "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "resolve",
+      "description": "Resolve the effective workflow for a repository mount, project or task using three-layer precedence: personal-overlay, personal, repo, then default. Refused when no workflow matches.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "for"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "for": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/",
+            "description": "The repository mount, project or task to resolve a workflow for, such as /repos/foo or /tasks/fix.md."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "workflow",
+          "source_layer",
+          "overridden",
+          "title",
+          "steps"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "workflow": {
+            "type": "string",
+            "description": "The resolved workflow's board path."
+          },
+          "source_layer": {
+            "type": "string",
+            "enum": [
+              "personal-overlay",
+              "personal",
+              "repo",
+              "default"
+            ],
+            "description": "The precedence layer that matched: personal-overlay, personal, repo or default."
+          },
+          "overridden": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mounted workflow replaced by a personal-overlay, or null."
+          },
+          "title": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "actor",
+                "skill",
+                "has_brief"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "actor": {
+                  "type": "string"
+                },
+                "skill": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "has_brief": {
+                  "type": "boolean"
                 }
               }
             }

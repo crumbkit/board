@@ -51,8 +51,23 @@ def _links(given, capability):
         links[key] = value
     return links
 
+def _steps(workflow):
+    """Normalized steps of `workflow`: top-level `skill` expands to one agent
+    step named `run`, and each step defaults its `actor` to `agent`."""
+    body = workflow["body"]
+    steps = body.get("steps")
+    if steps == None and body.get("skill") != None:
+        return [{"name": "run", "actor": "agent", "skill": body["skill"]}]
+    out = []
+    for step in (steps or []):
+        copy = dict(step)
+        if "actor" not in copy:
+            copy["actor"] = "agent"
+        out.append(copy)
+    return out
+
 def _step_names(workflow):
-    return [step["name"] for step in workflow["body"].get("steps", [])]
+    return [step["name"] for step in _steps(workflow)]
 
 def _named(names):
     return ", ".join(names)
@@ -96,7 +111,7 @@ def _read_change(path, capability):
     return found
 
 def _step(workflow, name):
-    for step in workflow["body"].get("steps", []):
+    for step in _steps(workflow):
         if step["name"] == name:
             return step
     return None
@@ -105,10 +120,13 @@ def start(input):
     task = board.get(input["task"])
     if task == None:
         _refuse("start", "no_task", "no task is at %s" % input["task"], "name the task by its board path, such as /tasks/<name>.md", fields = {"task": input["task"]})
-    workflow = _workflow(input["workflow"], "start")
+    wf_path = input.get("workflow")
+    if wf_path == None:
+        wf_path = _resolve(input["task"])["workflow"]
+    workflow = _workflow(wf_path, "start")
     names = _step_names(workflow)
     if not names or len(names) != len({name: None for name in names}) or [name for name in names if name in FINISHED]:
-        _refuse("start", "bad_workflow", "%s must list at least one step, no step name twice and no step named done or dropped; it lists %s" % (input["workflow"], _named(names) or "none"), "fix the workflow's steps", fields = {"workflow": input["workflow"]})
+        _refuse("start", "bad_workflow", "%s must list at least one step, no step name twice and no step named done or dropped; it lists %s" % (wf_path, _named(names) or "none"), "fix the workflow's steps", fields = {"workflow": wf_path})
     title = (task["body"] or {}).get("title") or input["task"].rpartition("/")[2]
     name = input.get("name") or _slug(title)
     path = "/changes/" + name
@@ -117,7 +135,7 @@ def start(input):
     record = {
         "$type": CHANGE,
         "title": title,
-        "workflow": input["workflow"],
+        "workflow": wf_path,
         "task": input["task"],
         "step": names[0],
         "started": _now(),
@@ -178,9 +196,26 @@ def brief(input):
     task = _here(found, change["task"])
     values = {"task": task, "change": path, "step": name}
     values.update(links)
-    text, left = _fill(step["brief"], values)
     line = "board-brief: " + path
-    parts = [line, text, "Task: %s, %s" % (task, change["title"])]
+    parts = [line]
+    left = []
+    if step.get("skill") != None:
+        skill_path = _here(workflow, step["skill"])
+        skill_file = board.get(skill_path)
+        if skill_file == None or skill_file.get("text") == None:
+            _refuse("brief", "no_skill", "no readable skill is at %s" % skill_path, "put a UTF-8 Markdown skill file at %s" % skill_path, fields = {"change": path, "skill": skill_path})
+        skill_text, skill_left = _fill(skill_file["text"].strip(), values)
+        parts.append("Skill: %s\n\n%s" % (skill_path, skill_text))
+        for key in skill_left:
+            if key not in left:
+                left.append(key)
+    if step.get("brief") != None:
+        text, brief_left = _fill(step["brief"], values)
+        parts.append(text)
+        for key in brief_left:
+            if key not in left:
+                left.append(key)
+    parts.append("Task: %s, %s" % (task, change["title"]))
     if links:
         parts.append("Links:\n" + "\n".join(["- %s: %s" % (key, links[key]) for key in sorted(links)]))
     for key in left:
@@ -383,6 +418,111 @@ def list(input):
         return {"changes": None, "workflows": workflows, "warnings": warnings}
     changes, warnings = _changes(context)
     return {"changes": changes, "workflows": None, "warnings": warnings}
+
+def _add_target(targets, path):
+    norm = _located(path.rstrip("/") or "/")
+    if norm not in targets:
+        targets.append(norm)
+    return norm
+
+def _resolve_targets(asked):
+    """The normalized target paths for `asked`, including its mount and any
+    context or refs a task record names (and their mounts)."""
+    targets = []
+    first = _add_target(targets, asked)
+    row = _row(first)
+    if row != None:
+        if row["board"] not in ("/", None):
+            _add_target(targets, row["board"])
+        body = row["body"] if type(row["body"]) == "dict" else {}
+        refs = []
+        ctx = body.get("context")
+        if type(ctx) == "string":
+            refs.append(ctx)
+        elif type(ctx) == "list":
+            refs.extend([x for x in ctx if type(x) == "string"])
+        if type(body.get("refs")) == "list":
+            refs.extend([x for x in body["refs"] if type(x) == "string"])
+        for ref in refs:
+            if ref.startswith("/"):
+                added = _add_target(targets, _here(row, ref))
+                rrow = _row(added)
+                if rrow != None and rrow["board"] not in ("/", None):
+                    _add_target(targets, rrow["board"])
+        root = "" if row["board"] in ("/", None) else row["board"]
+        for out in board.refs(row["path"])["from"]:
+            if not out["link"]:
+                added = _add_target(targets, root + out["target"])
+                rrow = _row(added)
+                if rrow != None and rrow["board"] not in ("/", None):
+                    _add_target(targets, rrow["board"])
+                if out["foreign"] != None and out["foreign"]["at"] != None:
+                    _add_target(targets, out["foreign"]["at"])
+    return targets
+
+def _applies_match(wf, targets):
+    for ref in wf["body"].get("applies_to", []):
+        here = _here(wf, ref).rstrip("/") or "/"
+        if here in targets or _located(here) in targets:
+            return True
+    return False
+
+def _in_mount(board_path, targets):
+    return any([t == board_path or t.startswith(board_path + "/") for t in targets])
+
+def _repo_match(wf, targets, allow_default):
+    if _applies_match(wf, targets):
+        return True
+    return allow_default and wf["body"].get("default", False) and _in_mount(wf["board"], targets)
+
+def _resolved(wf, layer, overridden):
+    return {
+        "workflow": wf["path"],
+        "source_layer": layer,
+        "overridden": overridden,
+        "title": wf["body"]["title"],
+        "steps": [{
+            "name": step["name"],
+            "actor": _actor(wf, step),
+            "skill": _here(wf, step["skill"]) if step.get("skill") != None else None,
+            "has_brief": step.get("brief") != None,
+        } for step in _steps(wf)],
+    }
+
+def _resolve(for_path):
+    targets = _resolve_targets(for_path)
+    stored = sorted([each for each in board.records(type = WORKFLOW) if not _refused(each)], key = lambda r: r["path"])
+    by_path = {each["path"]: each for each in stored}
+    # 1. personal-overlay
+    for wf in stored:
+        if wf["board"] != "/" or wf["body"].get("overrides") == None:
+            continue
+        ref = _located(_here(wf, wf["body"]["overrides"]).rstrip("/") or "/")
+        base = by_path.get(ref)
+        if wf["body"].get("applies_to"):
+            matched = _applies_match(wf, targets)
+        else:
+            matched = base != None and _repo_match(base, targets, True)
+        if matched:
+            return _resolved(wf, "personal-overlay", base["path"] if base != None else ref)
+    # 2. personal
+    for wf in stored:
+        if wf["board"] == "/" and wf["body"].get("overrides") == None and _applies_match(wf, targets):
+            return _resolved(wf, "personal", None)
+    # 3. repo (explicit applies_to before repo default)
+    for allow_default in (False, True):
+        for wf in stored:
+            if wf["board"] not in ("/", None) and _repo_match(wf, targets, allow_default):
+                return _resolved(wf, "repo", None)
+    # 4. default
+    for wf in stored:
+        body = wf["body"]
+        if wf["board"] == "/" and body.get("default", False) and not body.get("applies_to") and body.get("overrides") == None:
+            return _resolved(wf, "default", None)
+    _refuse("resolve", "none", "no workflow resolves for %s" % for_path, "add a workflow matching %s or mark a default workflow with default: true" % for_path, fields = {"for": for_path})
+
+def resolve(input):
+    return _resolve(input["for"])
 
 # Approvals: records at /changes/<name>/approvals/<stamp>-<hex> that say the
 # owner approved a change to land through a step, and the state each read

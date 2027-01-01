@@ -2014,6 +2014,20 @@
     ],
     "type": "object"
   },
+  "workflow.resolve": {
+    "additionalProperties": false,
+    "properties": {
+      "for": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      }
+    },
+    "required": [
+      "for"
+    ],
+    "type": "object"
+  },
   "workflow.start": {
     "additionalProperties": false,
     "properties": {
@@ -2037,8 +2051,7 @@
       }
     },
     "required": [
-      "task",
-      "workflow"
+      "task"
     ],
     "type": "object"
   },

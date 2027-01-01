@@ -416,3 +416,141 @@ fn a_board_whose_types_were_left_invalid_by_hand_does_not_open_and_says_why() {
     let twin = typed(&items());
     assert!(Board::open(twin.workdir(), None).is_ok());
 }
+
+#[test]
+fn under_discovers_records_in_a_plain_non_board_mount_with_root_schema_fallback() {
+    let plain_repo = Scenario::new();
+    let commit = plain_repo.commit(&[
+        ("docs/adr/001.md", "# Plain ADR with no frontmatter\n"),
+        ("AGENTS.md", "# Repo instructions\n"),
+        ("README.md", "# Untyped readme\n"),
+    ]);
+    let scenario = typed(&json!([
+        {"under": "/repos/*", "paths": ["docs/adr/*.md"], "type": "lr/project/v1"},
+        {"under": "/repos/plain", "paths": ["AGENTS.md"], "type": "lr/project/v1"},
+    ]));
+    let mount = json!({
+        "$type": "board/mount/v1",
+        "repo": plain_repo.path(),
+        "follow": "main",
+        "commit": commit.to_string(),
+    });
+    scenario.write("repos/plain.json", Item::File(&mount.to_string()));
+
+    let mut board = open(&scenario);
+    board.built_by("test-build");
+    let report = board.check(None, None).unwrap();
+    let degraded: Vec<_> = report
+        .entries
+        .iter()
+        .filter(|entry| entry.status != Status::Ok)
+        .collect();
+    assert_eq!(degraded, Vec::<&_>::new());
+
+    assert_eq!(
+        mounted_kinds(
+            &board,
+            &[
+                "/repos/plain/docs/adr/001.md",
+                "/repos/plain/AGENTS.md",
+                "/repos/plain/README.md",
+            ]
+        ),
+        [Kind::Record, Kind::Record, Kind::File]
+    );
+    let got = board.get(&path("/repos/plain/docs/adr/001.md")).unwrap();
+    assert_eq!(got.record.unwrap(), json!({"$type": "lr/project/v1"}));
+    let agents = board.get(&path("/repos/plain/AGENTS.md")).unwrap();
+    assert_eq!(agents.record.unwrap(), json!({"$type": "lr/project/v1"}));
+
+    let rows = query(
+        &board,
+        "SELECT logical, type FROM records WHERE logical LIKE '/repos/plain/%' ORDER BY logical",
+    );
+    assert_eq!(
+        rows,
+        [
+            vec![json!("/repos/plain/AGENTS.md"), json!("lr/project/v1")],
+            vec![
+                json!("/repos/plain/docs/adr/001.md"),
+                json!("lr/project/v1")
+            ],
+        ]
+    );
+
+    let parsed = board_search::parse("frontmatter").unwrap();
+    let statement = crate::search::compile(&parsed, None).unwrap();
+    let found = board
+        .search(&statement, crate::MAX_LIMIT, None, None)
+        .unwrap();
+    let hit = found
+        .results
+        .iter()
+        .find(|hit| hit.path == "/repos/plain/docs/adr/001.md")
+        .unwrap_or_else(|| panic!("not found in {:?}", found.results));
+    assert_eq!(hit.kind.as_deref(), Some("lr/project/v1"));
+}
+
+#[test]
+fn under_overlay_overrides_mounted_boards_own_types_and_boards_without_under_keep_build_key() {
+    let library = Scenario::new();
+    let lib_config = json!({
+        "$type": "board/config/v1",
+        "types": [
+            {"paths": ["docs/adr/*.md"], "type": "lr/project/v1"},
+            {"paths": ["notes/*.md"], "type": "lr/project/v1"},
+        ],
+    });
+    let commit = library.commit(&[
+        (".board/board.json", &lib_config.to_string()),
+        (".board/types/lr/project/v1.schema.json", PROJECT_SCHEMA),
+        ("docs/adr/1.md", DECISION),
+        ("notes/1.md", DECISION),
+    ]);
+    let scenario = typed(&json!([
+        {"under": "/repos/*", "paths": ["docs/adr/*.md"], "type": "lr/adr/v1"},
+    ]));
+    let mount = json!({
+        "$type": "board/mount/v1",
+        "repo": library.path(),
+        "follow": "main",
+        "commit": commit.to_string(),
+    });
+    scenario.write("repos/lib.json", Item::File(&mount.to_string()));
+    let mut with_under = open(&scenario);
+    with_under.built_by("v1");
+    let report = with_under.check(None, None).unwrap();
+    let degraded: Vec<_> = report
+        .entries
+        .iter()
+        .filter(|entry| entry.status != Status::Ok)
+        .collect();
+    assert_eq!(degraded, Vec::<&_>::new());
+    // Layer 1 (`under`) overrides Layer 2 (`library`'s own `types`).
+    assert_eq!(
+        with_under
+            .get(&path("/repos/lib/docs/adr/1.md"))
+            .unwrap()
+            .record
+            .unwrap()["$type"],
+        json!("lr/adr/v1")
+    );
+    // Layer 2 still applies where Layer 1 does not match.
+    assert_eq!(
+        with_under
+            .get(&path("/repos/lib/notes/1.md"))
+            .unwrap()
+            .record
+            .unwrap()["$type"],
+        json!("lr/project/v1")
+    );
+
+    // Boards without `under` keep the exact existing decision_build string.
+    let plain_a = board();
+    let plain_b = typed(&items());
+    let (mut a, mut b) = (open(&plain_a), open(&plain_b));
+    a.built_by("v1");
+    b.built_by("v1");
+    assert_eq!(a.decision_build(), b.decision_build());
+    assert_ne!(with_under.decision_build(), a.decision_build());
+}

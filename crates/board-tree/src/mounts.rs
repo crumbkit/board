@@ -36,11 +36,12 @@ pub trait Cache {
     fn put_tree(&mut self, tree: &TreeRows) -> Result<(), Self::Error>;
     /// The rows of `tree`, or `None` when they are not held.
     fn rows(&mut self, tree: ObjectId) -> Option<Vec<TreeRow>>;
-    /// The facts about the `entries` of a mounted `source`.
+    /// The facts about the `entries` of a mounted `source` at `route`.
     fn facts(
         &mut self,
         repository: &Repository,
         source: &Source,
+        route: &LogicalPath,
         entries: &[Entry],
     ) -> Result<Self::Facts, Self::Error>;
     /// Whether the entry at the physical `path` holds a pointer that parses.
@@ -238,7 +239,7 @@ impl Repositories {
                 walked,
                 held,
                 unread,
-            } = self.listing(cache, (build, keeping), (commit, root, &repository))?;
+            } = self.listing(cache, (build, keeping), (commit, root, &repository, &route))?;
             if unread {
                 reached.unread.push(source.clone());
             }
@@ -277,7 +278,8 @@ impl Repositories {
             let skip = skip_kept && mounted.kept;
             if mounted.walked.is_none() && wanted && !skip {
                 let opened = self.open_at(&mounted.repository)?;
-                let (entries, facts, absent) = walk(&opened, mounted.commit, mounted.root, cache)?;
+                let (entries, facts, absent) =
+                    walk(&opened, mounted.commit, mounted.root, &mounted.route, cache)?;
                 if !absent {
                     (mounted.objects, mounted.lacking) = (None, None);
                 }
@@ -649,13 +651,14 @@ fn walk<C: Cache>(
     repository: &Repository,
     commit: ObjectId,
     root: ObjectId,
+    route: &LogicalPath,
     cache: &mut C,
 ) -> Result<(Vec<Entry>, C::Facts, bool), C::Error> {
     for tree in repository.trees(root, &mut |tree| cache.has_tree(tree))? {
         cache.put_tree(&tree)?;
     }
     let entries = walk_stored(repository, commit, root, &mut |tree| cache.rows(tree))?;
-    let facts = cache.facts(repository, &Source::Commit(commit), &entries)?;
+    let facts = cache.facts(repository, &Source::Commit(commit), route, &entries)?;
     let left_out = |entry: &&Entry| !C::complete(&facts, std::slice::from_ref(*entry));
     let lacks =
         |blob: ObjectId| (repository.gix_id(blob)).is_ok_and(|id| !repository.git().has_object(id));

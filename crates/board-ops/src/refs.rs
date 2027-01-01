@@ -346,7 +346,7 @@ impl Answering<'_> {
         let record = match location.object {
             Object::Blob(blob) if walked != Some(Some(blob)) => Err(changed()),
             _ => {
-                let types = self.board.types_of(&location.board);
+                let types = self.board.types_for(location);
                 let read = (location.clone(), &*types);
                 read_at(&mut self.view, read, target, false)
             }

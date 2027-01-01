@@ -1339,7 +1339,7 @@ const SHIPPED_BEFORE: [(&str, &str, &str); 27] = [
     (
         "rules",
         "rules/rule/v2",
-        "582e0b020f8660fdbbbf7ac33f3b9a62da1433950343e6383d7c5519ffc47239",
+        "68bd180b4ca57589f8d87fc45e6efcb9e2187529b31dde334fe3429738579f1a",
     ),
     (
         "rules",
@@ -1552,4 +1552,147 @@ fn a_brief_leaves_a_link_value_that_starts_with_a_dash_as_its_placeholder() {
             );
         }
     }
+}
+
+#[test]
+fn skill_only_workflow_starts_without_workflow_flag_and_renders_skill_in_brief() {
+    let board = Fixture::enabling(&["tasks", "workflow"]);
+    board
+        .write(
+            "skills/work/SKILL.md",
+            "# Work Skill\n\nImplement {task} in {change} at step {step}.\n",
+        )
+        .write(
+            "workflows/default.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Default Work", "skill": "/skills/work/SKILL.md", "default": true}"#,
+        )
+        .write("tasks/ship-it.md", &task("Ship it", ""));
+
+    assert_eq!(
+        board.checked("/workflows/"),
+        BTreeMap::from([("/workflows/default".to_owned(), None)])
+    );
+
+    let resolved = board.call("workflow.resolve", &["--for", "/tasks/ship-it.md"]);
+    assert_eq!(resolved["workflow"], "/workflows/default");
+    assert_eq!(resolved["source_layer"], "default");
+    assert_eq!(resolved["overridden"], Value::Null);
+    assert_eq!(
+        resolved["steps"],
+        json!([{
+            "name": "run",
+            "actor": "agent",
+            "skill": "/skills/work/SKILL.md",
+            "has_brief": false,
+        }])
+    );
+
+    let started = board.call("workflow.start", &["--task", "/tasks/ship-it.md"]);
+    assert_eq!(
+        started,
+        json!({"change": "/changes/ship-it", "step": "run", "actor": "agent"})
+    );
+    let brief = board.call("workflow.brief", &["--change", "/changes/ship-it"]);
+    let text = brief["brief"].as_str().unwrap();
+    assert!(text.contains("Skill: /skills/work/SKILL.md"), "{text}");
+    assert!(
+        text.contains("Implement /tasks/ship-it.md in /changes/ship-it at step run."),
+        "{text}"
+    );
+
+    // Missing skill file refuses cleanly with workflow::brief::no_skill.
+    board
+        .write(
+            "workflows/broken.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Broken", "skill": "/skills/missing/SKILL.md"}"#,
+        )
+        .write("tasks/other.md", &task("Other", ""));
+    board.call(
+        "workflow.start",
+        &[
+            "--task",
+            "/tasks/other.md",
+            "--workflow",
+            "/workflows/broken",
+        ],
+    );
+    let refused = board.refusal("workflow.brief", &["--change", "/changes/other"]);
+    assert_eq!(refused["code"], "workflow::brief::no_skill", "{refused}");
+}
+
+#[test]
+fn workflow_resolve_and_start_follow_three_layer_overlay_precedence() {
+    let board = Fixture::enabling(&["tasks", "workflow"]);
+    // Refuse when nothing matches.
+    board.write("tasks/alone.md", &task("Alone", ""));
+    let none = board.refusal("workflow.resolve", &["--for", "/tasks/alone.md"]);
+    assert_eq!(none["code"], "workflow::resolve::none", "{none}");
+
+    let (repo, commit) = super::repository(
+        &["workflow"],
+        &[
+            (
+                "skills/repo/SKILL.md",
+                "# Repo Skill\nRun repo build for {task}.\n".to_owned(),
+            ),
+            (
+                "workflows/repo-wf.json",
+                r#"{"$type": "workflow/workflow/v1", "title": "Repo Default", "skill": "/skills/repo/SKILL.md", "default": true}"#
+                    .to_owned(),
+            ),
+        ],
+    );
+    mount(&board, "repos/foo.json", &repo, commit);
+    board
+        .write(
+            "tasks/foo-task.md",
+            &task("Fix foo", "context: \"/repos/foo\"\n"),
+        )
+        .write("skills/personal/SKILL.md", "# Personal Skill\n")
+        .write("skills/overlay/SKILL.md", "# Overlay Skill\n");
+
+    // Layer 3: mounted repo default workflow matches mount and task referencing it.
+    let layer3 = board.call("workflow.resolve", &["--for", "/repos/foo"]);
+    assert_eq!(layer3["workflow"], "/repos/foo/workflows/repo-wf");
+    assert_eq!(layer3["source_layer"], "repo");
+    assert_eq!(layer3["overridden"], Value::Null);
+    let task_layer3 = board.call("workflow.resolve", &["--for", "/tasks/foo-task.md"]);
+    assert_eq!(task_layer3["workflow"], "/repos/foo/workflows/repo-wf");
+    assert_eq!(task_layer3["source_layer"], "repo");
+
+    // Layer 2: personal workflow with applies_to beats repo workflow.
+    board.write(
+        "workflows/personal-foo.json",
+        r#"{"$type": "workflow/workflow/v1", "title": "Personal Foo", "applies_to": ["/repos/foo"], "skill": "/skills/personal/SKILL.md"}"#,
+    );
+    let layer2 = board.call("workflow.resolve", &["--for", "/repos/foo"]);
+    assert_eq!(layer2["workflow"], "/workflows/personal-foo");
+    assert_eq!(layer2["source_layer"], "personal");
+    assert_eq!(layer2["overridden"], Value::Null);
+
+    // Layer 1: personal-overlay with `overrides` (inheriting scope!) beats personal & repo.
+    board.write(
+        "workflows/overlay-foo.json",
+        r#"{"$type": "workflow/workflow/v1", "title": "Overlay Foo", "overrides": "/repos/foo/workflows/repo-wf", "skill": "/skills/overlay/SKILL.md"}"#,
+    );
+    let layer1 = board.call("workflow.resolve", &["--for", "/repos/foo"]);
+    assert_eq!(layer1["workflow"], "/workflows/overlay-foo");
+    assert_eq!(layer1["source_layer"], "personal-overlay");
+    assert_eq!(layer1["overridden"], "/repos/foo/workflows/repo-wf");
+
+    // `workflow start --task` without `--workflow` auto-resolves to the personal overlay.
+    let started = board.call("workflow.start", &["--task", "/tasks/foo-task.md"]);
+    assert_eq!(started["change"], "/changes/fix-foo");
+    assert_eq!(
+        change(&board, "fix-foo")["workflow"],
+        "/workflows/overlay-foo"
+    );
+    let brief = board.call("workflow.brief", &["--change", "/changes/fix-foo"]);
+    assert!(
+        brief["brief"]
+            .as_str()
+            .unwrap()
+            .contains("Skill: /skills/overlay/SKILL.md"),
+        "{brief}"
+    );
 }

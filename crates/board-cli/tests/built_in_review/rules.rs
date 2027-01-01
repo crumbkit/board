@@ -386,3 +386,67 @@ fn the_repositorys_own_board_holds_the_shipped_rules_schemas() {
         );
     }
 }
+
+#[test]
+fn personal_rule_overrides_and_waivers_replace_or_suppress_mounted_rules() {
+    let board = board();
+    let style = rule("Repo style.", &json!({"paths": ["src/*.rs"]}));
+    let strict = rule("Repo strict.", &json!({"paths": ["src/*.rs"]}));
+    let (repo, commit) = super::repository(
+        &["rules"],
+        &[
+            ("rules/style.json", style),
+            ("rules/strict.json", strict),
+            ("src/lib.rs", "pub fn a() {}\n".to_owned()),
+            ("README.md", "# Foo\n".to_owned()),
+        ],
+    );
+    mount(&board, "repos/foo.json", &repo, commit);
+
+    // Before personal overlay/waiver, both mounted rules apply to src/lib.rs.
+    assert_eq!(
+        applying(&board, "/repos/foo/src/lib.rs"),
+        ["/repos/foo/rules/strict", "/repos/foo/rules/style"]
+    );
+
+    // Personal replacement override omits `paths`/`applies_to` and inherits the mounted rule's scope.
+    board
+        .write(
+            "rules/my-style.json",
+            &rule(
+                "Personal style.",
+                &json!({"overrides": "/repos/foo/rules/style"}),
+            ),
+        )
+        // Personal waiver omits `requirement` and suppresses the mounted rule completely.
+        .write(
+            "rules/waive-strict.json",
+            &json!({
+                "$type": "rules/rule/v2",
+                "purpose": "Waived locally.",
+                "overrides": "/repos/foo/rules/strict",
+                "waive": true,
+            })
+            .to_string(),
+        );
+
+    assert_eq!(
+        board.checked("/rules/"),
+        BTreeMap::from([
+            ("/rules/my-style".to_owned(), None),
+            ("/rules/waive-strict".to_owned(), None),
+        ])
+    );
+
+    let output = board.call("rules.for-path", &["--path", "/repos/foo/src/lib.rs"]);
+    let found = output["rules"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{output}");
+    assert_eq!(found[0]["rule"], "/rules/my-style");
+    assert_eq!(found[0]["requirement"], "Personal style.");
+
+    // Inherited `paths: ["src/*.rs"]` does not match README.md.
+    assert_eq!(
+        applying(&board, "/repos/foo/README.md"),
+        Vec::<String>::new()
+    );
+}

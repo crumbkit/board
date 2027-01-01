@@ -333,7 +333,7 @@ impl Board {
         };
         let record = (self.locate_in(view, logical).ok())
             .and_then(|location| {
-                let types = self.types_of(&location.board);
+                let types = self.types_for(&location);
                 read_at(view, (location, &types), logical, true).ok()
             })
             .and_then(|report| report.record.ok());

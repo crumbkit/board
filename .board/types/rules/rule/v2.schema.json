@@ -568,6 +568,11 @@
       ],
       "type": "string"
     },
+    "overrides": {
+      "description": "A rule in a mounted board that this personal-board rule replaces or waives.",
+      "format": "board-ref",
+      "type": "string"
+    },
     "owed_by": {
       "description": "For an obligation, what left the work owed: the pull request whose\nmerge owes it, the review report that found it, or the decision that\naccepted it.",
       "format": "board-ref",
@@ -630,12 +635,34 @@
       "description": "The requirement in one line of at most 25 words, which a change's\nbrief shows in its place.",
       "pattern": "^\\S+( \\S+){0,24}$",
       "type": "string"
+    },
+    "waive": {
+      "default": false,
+      "description": "Whether this override suppresses the rule named by `overrides` without replacing it.",
+      "type": "boolean"
     }
   },
   "required": [
     "$type",
-    "requirement",
     "purpose"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "requirement"
+      ]
+    },
+    {
+      "properties": {
+        "waive": {
+          "const": true
+        }
+      },
+      "required": [
+        "overrides",
+        "waive"
+      ]
+    }
   ],
   "then": {
     "required": [

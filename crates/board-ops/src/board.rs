@@ -112,6 +112,9 @@ impl Config {
     }
 }
 
+/// Cached `Types` keyed by optional commit and optional mount path.
+type TypesCache = HashMap<(Option<ObjectId>, Option<String>), Arc<Types>>;
+
 /// An open board: the working tree of its repository, the repositories its
 /// mounts name, and its configuration.
 #[derive(Debug)]
@@ -142,9 +145,10 @@ pub struct Board {
     /// How a write is scanned for credentials: see [`Board::scan_with`].
     /// None scans nothing.
     pub(crate) credentials: Option<crate::put::Credentials>,
-    /// The `types` of the working tree, under `None`, and of each commit a
-    /// run has read them in: see [`Board::types_of`].
-    types: RefCell<HashMap<Option<ObjectId>, Arc<Types>>>,
+    /// The `types` of the working tree, under `(None, None)`, and of each
+    /// commit and optional mount path a run has read them in: see
+    /// [`Board::types_for`].
+    types: RefCell<TypesCache>,
     /// How long a run waits for a busy index's write lock: see
     /// [`Board::lock_limit`]. A test shortens it.
     pub(crate) lock_wait: crate::index::LockWait,
@@ -396,12 +400,17 @@ impl Board {
         &self.config
     }
 
-    /// The `types` that `board` gives its own files: this board's for its
-    /// working tree, and for a commit those its `.board/board.json` holds,
-    /// read once. A commit whose configuration does not read gives none
-    /// (docs/architecture/records/typing.md).
-    pub(crate) fn types_of(&self, board: &board_model::Board) -> Arc<Types> {
-        self.types_from(&board.source, |commit| {
+    /// The `types` that `location`'s board gives its files, overlaid with
+    /// this board's matching `under` items when `location` lies under a mount.
+    pub(crate) fn types_for(&self, location: &board_model::Location) -> Arc<Types> {
+        let mount = location.mounts().pop();
+        self.types_at(&location.board, mount.as_ref().map(LogicalPath::as_str))
+    }
+
+    /// The `types` that `board` gives its own files, overlaid with this
+    /// board's matching `under` items when `mount` is given.
+    pub(crate) fn types_at(&self, board: &board_model::Board, mount: Option<&str>) -> Arc<Types> {
+        self.types_from(&board.source, mount, |commit| {
             Some(self.read_config_at(board, commit)?.types)
         })
     }
@@ -414,20 +423,21 @@ impl Board {
         location: &board_model::Location,
         blob: ObjectId,
     ) -> Option<board_model::RecordType> {
-        let types = self.types_of(&location.board);
+        let types = self.types_for(location);
         crate::snapshot::read_type(self.repositories(), root, (location, blob, &types))
     }
 
-    /// [`Board::types_of`] for `source`, a source in `repository` whose
+    /// [`Board::types_at`] for `source`, a source in `repository` whose
     /// walk listed `entries`, reading its configuration's blob from them so
     /// that no tree is read again.
     pub(crate) fn types_listed(
         &self,
         repository: &Repository,
         source: &Source,
+        mount: Option<&str>,
         entries: &[board_tree::Entry],
     ) -> Arc<Types> {
-        self.types_from(source, |_| {
+        self.types_from(source, mount, |_| {
             let entry = entries.iter().find(|entry| entry.path == CONFIG_FILE)?;
             let contents = repository.reader().read(source, CONFIG_FILE, entry.blob?);
             Some(parse_config(CONFIG_FILE, &contents.ok()??.bytes)?.types)
@@ -435,24 +445,45 @@ impl Board {
     }
 
     /// The `types` of `source`, from the cache, else this board's own for
-    /// its working tree and what `read` gives for a commit.
+    /// its working tree and what `read` gives for a commit, overlaid with
+    /// matching `under` items when `mount` is given.
     fn types_from(
         &self,
         source: &Source,
+        mount: Option<&str>,
         read: impl FnOnce(ObjectId) -> Option<Types>,
     ) -> Arc<Types> {
         let commit = match source {
             Source::Commit(commit) => Some(*commit),
             Source::WorkingTree => None,
         };
-        if let Some(types) = self.types.borrow().get(&commit) {
+        let overlay = mount.filter(|_| self.config.types.has_mounted());
+        let key = (commit, overlay.map(str::to_owned));
+        if let Some(types) = self.types.borrow().get(&key) {
             return Arc::clone(types);
         }
-        let types = Arc::new(match commit {
-            Some(commit) => read(commit).unwrap_or_default(),
+        let own = match commit {
+            Some(commit) => {
+                let base_key = (Some(commit), None);
+                if let Some(base) = self.types.borrow().get(&base_key) {
+                    (**base).clone()
+                } else {
+                    let loaded = read(commit).unwrap_or_default();
+                    if overlay.is_some() {
+                        self.types
+                            .borrow_mut()
+                            .insert(base_key, Arc::new(loaded.clone()));
+                    }
+                    loaded
+                }
+            }
             None => self.config.types.clone(),
+        };
+        let types = Arc::new(match overlay {
+            Some(mount_path) => self.config.types.merged_for_mount(mount_path, &own),
+            None => own,
         });
-        self.types.borrow_mut().insert(commit, Arc::clone(&types));
+        self.types.borrow_mut().insert(key, Arc::clone(&types));
         types
     }
 
@@ -517,6 +548,17 @@ impl Board {
         for name in self.built_in_names() {
             decider.push('\0');
             decider.push_str(name);
+        }
+        if self.config.types.has_mounted() {
+            decider.push_str(&self.config.types.mounted_signature());
+            for record_type in self.config.types.mounted_types() {
+                decider.push('\0');
+                decider.push_str(record_type.as_str());
+                decider.push('=');
+                if let Ok(blob) = self.repository().working_blob(record_type.schema_path()) {
+                    decider.push_str(&blob.to_string());
+                }
+            }
         }
         decider
     }

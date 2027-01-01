@@ -68,7 +68,7 @@ tasks.move 798bbb425097931f
 tasks.ref 3b934e41e34930e6
 tasks.sync 6c4ccc2735f5e9ef
 tasks.migrate 8bd2c1e20fce0aef
-workflow.start 92912eb8a6a0c0e4
+workflow.start 9c7b66eb6a95ca06
 workflow.brief d0fa66c9dc7b0348
 workflow.next ffd631e772de7938
 workflow.list 88ed71b06f0fc005
@@ -77,3 +77,4 @@ workflow.withdraw 2189632b6c0deb14
 workflow.release 78388292755228b1
 workflow.reopen-approval 596aac6ca00a8921
 workflow.approved 329ea928bc2f5971
+workflow.resolve aca9129e781261b2
