@@ -321,17 +321,17 @@ jobs:
           if [ -s changes.diff ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
         env:
           BASE: ${{ needs.base.outputs.base }}
-      # Each test that aborts on purpose makes the kernel start Ubuntu's
-      # crash reporter, apport, outside the scope below, and a wave of them
-      # would use up a runner's memory within minutes, as measured on one
-      # shard. Stopping apport.service sets the core pattern back to a plain
-      # file, and the core limit of 0 then writes nothing. A runner image
-      # without the unit has nothing to stop, so the step stops it only when
-      # it exists. The kernel ignores the core limit for a pattern that pipes
-      # to a program, so such a pattern fails the job either way.
+      # Each test that aborts on purpose makes the kernel pipe a core dump
+      # to the runner's crash handler, systemd-coredump, outside the scope
+      # below. In an earlier measurement, a wave of crash-reporter processes
+      # took free memory down fast enough to run out within minutes. The step
+      # sets the core pattern to a plain file, and the core limit of 0 in the
+      # next step then writes nothing. The kernel ignores the core limit for
+      # a pattern that pipes to a program, so a pattern that still does fails
+      # the job.
       - if: steps.diff.outputs.changed == 'true'
         run: |
-          if systemctl cat apport.service > /dev/null 2>&1; then sudo systemctl stop apport.service; fi
+          sudo sysctl -w kernel.core_pattern=core
           pattern=$(cat /proc/sys/kernel/core_pattern)
           echo "core pattern: $pattern"
           case $pattern in
@@ -467,11 +467,11 @@ jobs:
         with:
           name: mutants-misses-caught
           path: mutants.out
-      # Each test that aborts on purpose would make the kernel start Ubuntu's
-      # crash reporter outside the scope, as in mutants-crate, so this pass
-      # stops it the same way.
+      # Each test that aborts on purpose would make the kernel start a crash
+      # handler outside the scope, as in mutants-crate, so this pass sets the
+      # core pattern the same way.
       - run: |
-          if systemctl cat apport.service > /dev/null 2>&1; then sudo systemctl stop apport.service; fi
+          sudo sysctl -w kernel.core_pattern=core
           pattern=$(cat /proc/sys/kernel/core_pattern)
           echo "core pattern: $pattern"
           case $pattern in
