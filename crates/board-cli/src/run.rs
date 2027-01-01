@@ -104,7 +104,7 @@ impl Cli {
 pub(crate) type Page = crumbkit::Page<DEFAULT_LIMIT, MAX_LIMIT>;
 
 pub(crate) use board_ops::Prefix;
-pub(crate) use putting::{Putting, credentials};
+pub(crate) use putting::Putting;
 pub(crate) use search::SEARCH;
 pub use search::{TIMEOUT_HINT, unanswered};
 
@@ -321,81 +321,7 @@ pub(crate) fn run_traced(
     stdin: &mut dyn Read,
     traced: &mut Traced,
 ) -> Output {
-    shown(
-        context,
-        run_command(arguments, context, stdin, traced).warned(),
-    )
-}
-
-/// `output`, when the run failed, with each span gitleaks finds a
-/// credential in shown as `*`, whichever command refused, so no refusal
-/// prints one, such as a value clap quotes from `--expect`
-/// (docs/architecture/writes/credentials/scan.md). When gitleaks cannot
-/// finish that scan, as in a run with no cache directory, nothing proves
-/// what the output holds: a run refused as unscanned is refused so again
-/// with this scan's reason, and any other prints the unshown refusal in
-/// place of its output. The run keeps its exit code.
-fn shown(context: &Context, mut output: Output) -> Output {
-    if output.code == 0 {
-        return output;
-    }
-    let Some(credentials) = credentials(context) else {
-        return output;
-    };
-    let outputs = &mut [&mut output.stdout, &mut output.stderr];
-    let Err(why) = board_ops::try_shown_output(&credentials.gitleaks, outputs) else {
-        return output;
-    };
-    if output.error.as_deref() == Some(Code::PutUnscanned.as_str())
-        && let Some(again) = unscanned_again(&output, &why)
-    {
-        return again;
-    }
-    unshown(&output, &why)
-}
-
-/// The unscanned refusal `output` printed, printed again in the same form
-/// with `why` as its reason, which names no input.
-fn unscanned_again(output: &Output, why: &board_ops::gitleaks::Unscanned) -> Option<Output> {
-    let json = output.stdout.trim_ascii_start().starts_with(b"{");
-    let error = PutError::Unscanned {
-        why: why.describe(),
-    };
-    let refusal = Refusal::new(Code::PutUnscanned, &error, &Fields::default());
-    let again = render::refused(Printer::bare(json)?, refusal);
-    Some(Output {
-        code: output.code,
-        ..again
-    })
-}
-
-/// Why a failed run prints none of its output: the scan of it could not
-/// finish, for the reason it holds, which names no input.
-struct Unshown(String);
-
-impl std::fmt::Display for Unshown {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "the command failed, and the credential scan of what it printed could not finish, so Board prints none of it: {}",
-            self.0
-        )
-    }
-}
-
-/// The unshown refusal, with `why` as its reason, in place of all that
-/// `output` printed, as JSON when `output` printed JSON, with its exit
-/// code. When no printer can be made, it prints nothing.
-fn unshown(output: &Output, why: &board_ops::gitleaks::Unscanned) -> Output {
-    let json = output.stdout.trim_ascii_start().starts_with(b"{");
-    let error = Unshown(why.describe());
-    let refusal = Refusal::new(Code::RunUnshown, &error, &Fields::default());
-    let printed = Printer::bare(json).map(|printer| render::refused(printer, refusal));
-    Output {
-        code: output.code,
-        error: Some(Code::RunUnshown.as_str().to_owned()),
-        ..printed.unwrap_or_default()
-    }
+    run_command(arguments, context, stdin, traced).warned()
 }
 
 /// The parse of `arguments`, with `found` grafted below `call` in Board's

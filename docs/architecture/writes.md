@@ -109,7 +109,12 @@ admits one sync per clone: a second exits at once with `board::sync::busy`.
    change. An edit after the second compare is overwritten. If another
    program moves HEAD, the next round fetches again. The next sync repairs a
    killed one and its lock files ([checkout.md](writes/sync/checkout.md)).
-3. Push, unless `--no-push`, with `git push --atomic`, never forced. When
+3. Push, unless `--no-push`, with `git push --atomic`, never forced. Before
+   every push (including the first push to an empty remote and retries after
+   a rejected push), Board scans all outgoing commits (`fetched..new`) for
+   credentials with gitleaks and refuses with `board::sync::credential` or
+   `board::sync::unscanned` without pushing if any finding or scanner error
+   occurs ([credentials/scan.md](writes/credentials/scan.md)). When
    the remote moved meanwhile, the push is rejected and the next round
    starts from the fetch. After three rounds the sync stops
    (`board::sync::gave_up`).
@@ -138,9 +143,12 @@ clone was fetched less than that ago and nothing is left to do
 
 # Credentials
 
-Every write that reaches `Board::write_all` is checked for credentials
-with gitleaks before it is staged, and a finding refuses it with
-`board::put::credential`; [credentials/scan.md](writes/credentials/scan.md)
+Every `board sync` push scans all outgoing commits for credentials with
+gitleaks before `git push` runs, refusing with `board::sync::credential` or
+`board::sync::unscanned` without pushing; `board put --file` uploading to a
+configured attachment `store` scans bytes before upload
+(`board::put::credential` / `board::put::unscanned`). Local `board put`
+writes do not run gitleaks. [credentials/scan.md](writes/credentials/scan.md)
 says how.
 
 # Warnings
@@ -171,8 +179,7 @@ the folder the record lands in, and `board::put::bulk_reason` only by an
 entry with no `paths`, each in the list of the board that writes.
 
 Each still refuses under `.board/`, and for a record whose `$type` a put's
-drops would remove. A warning shows a credential as `*`,
-as a refusal does. On stderr a warning writes each control character in its
+drops would remove. On stderr a warning writes each control character in its
 text as its escape, such as `\n` for a line feed, as a refusal does, so a
 key quoted from a record stays on the warning's one line.
 
@@ -181,8 +188,7 @@ with how many more there are and the command that lists up to 8 in total,
 such as `(2 more faults; to list up to 8 in total, run "board get /jobs/a |
 board put /jobs/a --strict --json")`. The command prints only when the
 record's path holds nothing but ASCII letters and digits, `.`, `_`, `-` and
-`/`, and does not start with `-`, and only when the credential scan leaves
-the path and the command unchanged; otherwise the warning says in words to
+`/`, and does not start with `-`; otherwise the warning says in words to
 pass what `board get` prints for the record to `board put` at the same path
 with `--strict --json`. Through a mount, the command names the record by
 its path in the caller's board. The command reads the stored record and
@@ -202,8 +208,7 @@ reports the file degraded (`board::json::parse`) until a put replaces it or
 `board rm` removes it. Empty input is stored, where a record put refuses it
 as `board::json::parse`. An object with a `$type` is a record, so
 `--as-is` refuses it with `board::put::unchecked` and says to drop the flag;
-pointers, mounts and Board's own types are never stored unchecked. The
-credential scan, the lock, `--expect`, the size limit and the plugin gate
+pointers, mounts and Board's own types are never stored unchecked. The lock, `--expect`, the size limit and the plugin gate
 apply as to any put, and a path under `.board/` is refused. `--as-is`
 conflicts with `--strict`, `--file`, `--batch` and `--new`. A strict put
 and a `refuse` entry for `board::put::unchecked` refuse it.

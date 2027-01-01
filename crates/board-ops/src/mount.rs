@@ -280,9 +280,6 @@ impl MountError {
             None => refusal.clone(),
         };
         match self {
-            Self::Put(error) if error.code() == Code::PutCredential => refusal.with_hint(
-                "remove the credential from the mount's path or the repository's directory, and run mount add again",
-            ),
             Self::Unfollowed { .. } => refusal.with_hint(
                 "give the ref to follow with --follow, such as --follow main, or make the first commit in the repository",
             ),

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use board_model::{Code, Fields, LogicalPath};
 
 use super::refused::Said;
-use super::{PutError, Refused, credential};
+use super::{PutError, Refused};
 use crate::board::Board;
 use crate::put::Bulk;
 use crate::verdict::{Fault, SchemaFound};
@@ -87,18 +87,10 @@ impl Board {
         match Bulk::new(reason) {
             Ok(bulk) => self.mark_bulk(bulk),
             Err(error) => {
-                // The reason is left off the commit, so no scan reads it:
-                // the warning, and a strict refusal, show a credential in it
-                // as `*`, as a refusal does.
                 if self.writing.strict {
-                    return Err(self.echoless(error));
+                    return Err(error);
                 }
-                let mut warning = self.warning(&error);
-                let shown = self.echoless(PutError::BulkReason {
-                    reason: reason.to_owned(),
-                });
-                (warning.message, warning.fields) = (shown.to_string(), shown.fields());
-                warning.refusal.clone_from(&warning.message);
+                let warning = Self::warning(&error);
                 self.writing.bad_bulk_reason = Some(reason.to_owned());
                 self.writing.bulk_warning = Some(warning);
             }
@@ -112,10 +104,8 @@ impl Board {
     /// by the mounted board's list alone, as a put made there is.
     pub(crate) fn refuses_bulk_reason(&self) -> Option<PutError> {
         let reason = self.writing.bad_bulk_reason.as_ref()?;
-        (self.config().refuses(Code::PutBulkReason, "")).then(|| {
-            self.echoless(PutError::BulkReason {
-                reason: reason.clone(),
-            })
+        (self.config().refuses(Code::PutBulkReason, "")).then(|| PutError::BulkReason {
+            reason: reason.clone(),
         })
     }
 
@@ -139,32 +129,20 @@ impl Board {
             Some(through) => through.shown(error),
             None => error,
         };
-        Ok(self.warning(&error))
+        Ok(Self::warning(&error))
     }
 
-    /// The warning in place of `error`, a refusal whose class warns, with
-    /// each span gitleaks finds a credential in shown as `*`. A command
-    /// the mask changes is said in words.
-    fn warning(&self, error: &PutError) -> Warning {
+    /// The warning in place of `error`, a refusal whose class warns.
+    fn warning(error: &PutError) -> Warning {
         let said = Said::of(error);
         let mut fields = error.fields();
         // A warning states one fault, so its hint lists none.
         fields.faults.clear();
-        let mut warning = Warning {
+        Warning {
             code: error.code(),
-            message: said.with.clone(),
+            message: said.with,
             refusal: error.to_string(),
             fields,
-        };
-        self.redacting(&mut |each| {
-            each(&mut warning.message);
-            each(&mut warning.refusal);
-            credential::field_texts(&mut warning.fields, each);
-        });
-        if said.hidden(&warning.message) {
-            warning.message = said.without;
-            self.redacting(&mut |each| each(&mut warning.message));
         }
-        warning
     }
 }

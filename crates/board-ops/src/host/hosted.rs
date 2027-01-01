@@ -77,7 +77,6 @@ impl Hosted<'_> {
             .map_err(|error| PutError::Open(Box::new(error)))?;
         board.ask_as(Asker {
             plugin: Some(plugin),
-            ..Asker::default()
         });
         let text = lines
             .iter()

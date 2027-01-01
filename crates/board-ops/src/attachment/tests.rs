@@ -305,7 +305,6 @@ fn a_plugins_file_put_where_only_the_owner_writes_uploads_nothing_and_its_twin_u
     let mut board = open(&scenario);
     board.ask_as(crate::Asker {
         plugin: Some("tasks".parse().unwrap()),
-        ..crate::Asker::default()
     });
     let bytes = b"\xff\xfe";
     let refused = board.put_file(&path("/files/n–o.bin"), Expect::Any, bytes);

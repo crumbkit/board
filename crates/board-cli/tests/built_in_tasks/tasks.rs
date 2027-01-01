@@ -11,7 +11,6 @@ use super::*;
 mod added;
 mod available;
 mod context;
-mod credential;
 mod dated;
 mod dates;
 mod edit;

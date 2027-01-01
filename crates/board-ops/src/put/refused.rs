@@ -218,40 +218,21 @@ impl PutError {
 }
 
 /// What a warning's message says of one refusal: with the command that
-/// lists the record's faults and with the same advice in words, and the
-/// record's path and the command, when it gives one.
+/// lists the record's faults when it has several and its path is plain.
 pub(super) struct Said {
     pub(super) with: String,
-    pub(super) without: String,
-    given: Option<[String; 2]>,
 }
 
 impl Said {
     /// What `error` says, with the command that lists up to 8 faults when
     /// it has several and its path is plain.
     pub(super) fn of(error: &PutError) -> Self {
-        let given = match error {
-            PutError::Record { path, refused } if faults(refused) > 1 => {
-                listing(path).map(|listing| [path.to_string(), listing])
-            }
+        let listing = match error {
+            PutError::Record { path, refused } if faults(refused) > 1 => listing(path),
             _ => None,
         };
-        let listing = given.as_ref().map(|[_, listing]| listing.as_str());
         Self {
-            with: error.warning_text(listing),
-            without: error.warning_text(None),
-            given,
+            with: error.warning_text(listing.as_deref()),
         }
-    }
-
-    /// Whether `shown`, [`Said::with`] as the mask shows it, lacks a
-    /// character of the command or of the record's path in it, so that
-    /// the command could name another record or end early.
-    pub(super) fn hidden(&self, shown: &str) -> bool {
-        let Some(given) = &self.given else {
-            return false;
-        };
-        let count = |text: &str, part: &str| text.matches(part).count();
-        (given.iter()).any(|part| count(&self.with, part) != count(shown, part))
     }
 }

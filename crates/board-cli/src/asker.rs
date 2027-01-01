@@ -21,12 +21,11 @@ pub(crate) fn from_plugin(context: &Context, command: &str) -> Option<Box<Refusa
     Some(Box::new(error.refusal()))
 }
 
-/// Who writes in this run, and how the writes are scanned for credentials.
+/// Who writes in this run.
 /// A `BOARD_PLUGIN` that is not a plugin's name refuses.
 pub(crate) fn asker(context: &Context) -> Result<Asker, Box<Refusal>> {
     Ok(Asker {
         plugin: plugin(context)?,
-        credentials: crate::run::credentials(context),
     })
 }
 

@@ -1,8 +1,7 @@
-//! The gitleaks runner that put and autosync share, so Board keeps one
-//! secret detector (docs/architecture/writes/credentials/scan.md). It keeps
-//! only each finding's rule, file, commit, lines and columns, and never
-//! reads the secret, its match or its line's text. [`Gitleaks::redact`]
-//! shows each span a finding covers as `*`.
+//! The gitleaks runner that sync, attachment upload and autosync share, so
+//! Board keeps one secret detector (docs/architecture/writes/credentials/scan.md).
+//! It keeps only each finding's rule, file, commit, lines and columns, and
+//! never reads the secret, its match or its line's text.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -73,8 +72,7 @@ pub struct Reported {
     /// The last line the finding spans, from 1: a private key's END line.
     pub end_line: u64,
     /// The byte columns gitleaks gives for the start and the end of its
-    /// match, or 0 when the report has none. See [`Gitleaks::redact`] for
-    /// how they are read.
+    /// match, or 0 when the report has none.
     pub start_column: u64,
     pub end_column: u64,
 }
@@ -336,108 +334,8 @@ impl Gitleaks {
     }
 }
 
-/// What a redacted text shows in place of a span gitleaks flags.
-pub const REDACTED: &str = "*";
-
-/// What a redacted text shows in place of a line in which gitleaks finds a
-/// credential in any decoded layer of it, or a line still escaped after them.
-pub const WITHHELD: &str = "(this line is withheld because it holds a credential)";
-
-/// `text` with each run that holds a JSON pointer's escapes, `~1` for `/`
-/// and `~0` for `~`, decoded and padded with spaces to the run's length,
-/// and the byte range of each run; `None` when it holds none. A run is a
-/// stretch of text with no space, quote or backtick in it. A refusal names
-/// a key by its pointer, so a key that is a URL shows each `/` as `~1`,
-/// where gitleaks does not find it. A span found in the copy may sit
-/// anywhere in its run, so the caller cuts the whole run; every byte
-/// outside the runs keeps its place.
-pub(crate) fn decoded_pointers(text: &str) -> Option<(String, Vec<(usize, usize)>)> {
-    let bytes = text.as_bytes();
-    let ends = |byte: &u8| byte.is_ascii_whitespace() || matches!(byte, b'"' | b'\'' | b'`');
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut runs = Vec::new();
-    let mut at = 0;
-    while at < bytes.len() {
-        let length = bytes[at..].iter().take_while(|byte| !ends(byte)).count();
-        let run = &bytes[at..at + length];
-        let escaped = run
-            .windows(2)
-            .any(|pair| matches!(pair, [b'~', b'0' | b'1']));
-        if !escaped {
-            out.extend_from_slice(run);
-            if let Some(end) = bytes.get(at + length) {
-                out.push(*end);
-            }
-            at += length + 1;
-            continue;
-        }
-        let mut each = 0;
-        while each < run.len() {
-            match (run[each], run.get(each + 1)) {
-                (b'~', Some(b'1')) => (out.push(b'/'), each += 2),
-                (b'~', Some(b'0')) => (out.push(b'~'), each += 2),
-                (byte, _) => (out.push(byte), each += 1),
-            };
-        }
-        out.resize(at + length, b' ');
-        runs.push((at, at + length));
-        if let Some(end) = bytes.get(at + length) {
-            out.push(*end);
-        }
-        at += length + 1;
-    }
-    // Only ASCII bytes were decoded or replaced, by ASCII bytes, and each
-    // run keeps its length, so `out` is UTF-8 of the same length as `text`.
-    (!runs.is_empty()).then(|| (String::from_utf8(out).unwrap_or_default(), runs))
-}
-
-impl Gitleaks {
-    /// Shows as `*` each span of `texts` that gitleaks finds a credential
-    /// in, with one gitleaks process, and returns whether any changed.
-    /// A second scan checks the result, and a text in which gitleaks still
-    /// finds one is shown as `*` whole.
-    ///
-    /// The texts go in the same windows as every scan, so a span is found
-    /// wherever it sits in a long text. gitleaks 8.30.1 gives byte columns
-    /// from 1 on a fragment's first line and from 2 on every later line,
-    /// and a window can start a fragment; a decoded match, such as one in
-    /// `U+` escapes, can end before it starts. The span shown starts one
-    /// byte early and runs one byte past its end, so it covers the match
-    /// whether a line counts from 1 or 2, and to the end of its last line
-    /// when its end comes first.
-    ///
-    /// When gitleaks skips the texts read together ([`Unscanned::Skipped`]),
-    /// each is redacted alone, and one it still skips is shown as `*` whole,
-    /// since nothing proves what it holds.
-    pub fn redact(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
-        let before = texts.to_vec();
-        match self.redact_together(texts) {
-            Err(Unscanned::Skipped) => {
-                for text in texts.iter_mut() {
-                    let mut alone = [std::mem::take(text)];
-                    let redacted = self.redact_together(&mut alone);
-                    let [shown] = alone;
-                    *text = match redacted {
-                        Err(Unscanned::Skipped) => REDACTED.to_owned(),
-                        Err(other) => {
-                            *text = shown;
-                            return Err(other);
-                        }
-                        Ok(_) => shown,
-                    };
-                }
-            }
-            redacted => {
-                redacted?;
-            }
-        }
-        Ok(texts != before.as_slice())
-    }
-}
-
-mod spans;
 mod strings;
-pub(crate) use strings::{DECODE_LIMIT, decoded_layers, decoded_strings};
+pub(crate) use strings::{DECODE_LIMIT, Layers, decoded_layers, decoded_strings};
 
 #[cfg(test)]
 mod tests;

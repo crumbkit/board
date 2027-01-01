@@ -97,21 +97,7 @@ impl Board {
         self.trace.borrow_mut().started(Vec::new());
         let mut report = self.hosted(&chosen, chosen.index, input, plugins, memo)?;
         (report.warnings).splice(0..0, (chosen.warnings.into_iter()).chain(newer));
-        // A call that runs prints its warnings unmasked by the command line,
-        // and a schema warning names the plugin, its type and its path.
-        self.shown_call(&mut report);
         Ok(report)
-    }
-
-    /// `report`'s warnings, and the copies of those its puts gave, masked
-    /// as [`Board::shown_warnings`] masks them, with one scan.
-    fn shown_call(&self, report: &mut CallReport) {
-        let mut lines = std::mem::take(&mut report.warnings);
-        let shown = lines.len();
-        lines.append(&mut report.written);
-        self.shown_warnings(&mut lines);
-        report.written = lines.split_off(shown);
-        report.warnings = lines;
     }
 
     /// The warning for each schema `chosen` ships that the board lacks,

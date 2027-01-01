@@ -738,29 +738,6 @@ fn a_run_prints_a_hidden_character_in_its_output_as_an_escape_that_reads_back() 
 }
 
 #[test]
-fn a_run_that_succeeds_prints_what_its_code_printed_with_a_credential_shown_as_a_star() {
-    let code = Code::runner(false);
-    let token = format!(
-        "{}{}",
-        ["glp", "tt-"].concat(),
-        "0123456789abcdef".repeat(2) + "01234567"
-    );
-    let source = format!("def count(input):\n    print('{token}')\n    return {{'count': 1}}\n");
-    code.count("count", &[], &source);
-    let printed = code.run(&["plugin", "run", "--name", "count", "--capability", "count"]);
-    let (stdout, stderr) = (text(&printed.stdout), text(&printed.stderr));
-    assert_eq!(printed.code, 0, "{stdout}{stderr}");
-    assert!(
-        stderr.contains("warning: board::plugin::printed: the plugin count printed: *"),
-        "{stderr}"
-    );
-    assert!(
-        !stdout.contains(&token) && !stderr.contains(&token),
-        "{stderr}"
-    );
-}
-
-#[test]
 fn an_undeclared_type_is_refused_and_the_same_write_is_admitted_once_it_is_declared() {
     let code = Code::new();
     let source = "\
@@ -1276,25 +1253,13 @@ fn shipped_code_whose_output_its_schema_refuses_commits_nothing_and_output_it_ad
 }
 
 #[test]
-fn a_plugins_refused_put_without_gitleaks_prints_the_unshown_refusal_and_its_twin_writes() {
+fn a_plugins_put_writes_without_needing_gitleaks() {
     let code = Code::new();
     let missing = code.cache.path().join("absent/gitleaks");
-    for arguments in [
-        &["call", "sweep.note"][..],
+    let written = code.run_scanning(
+        Some(missing.into_os_string()),
         &["--json", "call", "sweep.note"],
-    ] {
-        let refused = code.run_scanning(Some(missing.clone().into_os_string()), arguments);
-        let shown = format!("{}{}", text(&refused.stdout), text(&refused.stderr));
-        assert_eq!(refused.code, 1, "{arguments:?}: {shown}");
-        assert_eq!(
-            super::credential::unshown_reason(&refused),
-            Some(format!("no gitleaks is installed at {}", missing.display())),
-            "{arguments:?}: {shown}"
-        );
-        assert!(!code.exists("plugins/sweep/data/note.json"));
-    }
-    let gitleaks = super::credential::gitleaks();
-    let written = code.run_scanning(Some(gitleaks), &["--json", "call", "sweep.note"]);
+    );
     assert_eq!(written.code, 0, "{}", text(&written.stderr));
     assert!(code.exists("plugins/sweep/data/note.json"));
 }

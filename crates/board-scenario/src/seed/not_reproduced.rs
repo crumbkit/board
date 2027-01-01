@@ -3,7 +3,7 @@ use board_model::Code;
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 37] = [
+pub const NOT_REPRODUCED: [(Code, &str); 38] = [
     (
         Code::SchemaDiffers,
         "only a line of `put --batch` gives it, and the batch then refuses as a whole with \
@@ -57,18 +57,23 @@ pub const NOT_REPRODUCED: [(Code, &str); 37] = [
     ),
     (
         Code::PutCredential,
-        "the checks run board with no cache directory, so no write is scanned for credentials; \
-         board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs run gitleaks",
+        "the checks upload no attachment with a credential to a store; \
+         board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs run gitleaks on attachment uploads",
     ),
     (
         Code::PutUnscanned,
-        "the checks run board with no cache directory, so no write is scanned for credentials; \
-         board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs refuse a put with gitleaks missing",
+        "the checks upload no attachment with gitleaks missing; \
+         board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs refuse an attachment upload with gitleaks missing",
     ),
     (
-        Code::RunUnshown,
-        "the checks run board with no cache directory, so no failed run's output is scanned for credentials; \
-         board-cli/src/tests/credential/unscanned.rs runs refused commands with gitleaks missing",
+        Code::SyncCredential,
+        "the checks push no commit holding a credential; \
+         board-ops/src/sync/tests/credential.rs and board-cli/src/tests/credential.rs run gitleaks before pushing",
+    ),
+    (
+        Code::SyncUnscanned,
+        "the checks run sync with gitleaks installed and a cache directory; \
+         board-ops/src/sync/tests/credential.rs and board-cli/src/tests/credential.rs refuse a push with gitleaks missing",
     ),
     (
         Code::OutputUnheld,

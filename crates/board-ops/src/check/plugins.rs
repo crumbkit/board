@@ -118,9 +118,6 @@ impl Board {
                 }
             }
         }
-        // A check that finds nothing exits 0, and the command line masks
-        // only a failed run's output.
-        self.shown_warnings(&mut report.warnings);
         Ok(report)
     }
 

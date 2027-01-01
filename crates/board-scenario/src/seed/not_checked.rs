@@ -12,7 +12,7 @@ const URI: &str = "a command given a board:// URI gives it; an entry is named by
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 107] = [
+pub const NOT_CHECKED: [(Code, &str); 108] = [
     (Code::ConfigBoardIdChanged, PUT),
     (
         Code::RepoLocalRemote,
@@ -119,6 +119,8 @@ pub const NOT_CHECKED: [(Code, &str); 107] = [
     (Code::SyncStaged, SYNC),
     (Code::SyncConflicted, SYNC),
     (Code::SyncHeld, SYNC),
+    (Code::SyncCredential, SYNC),
+    (Code::SyncUnscanned, SYNC),
     (
         Code::SchemaDiffers,
         "put --batch refuses a schema line with it; check compiles each schema alone",
@@ -195,10 +197,6 @@ pub const NOT_CHECKED: [(Code, &str); 107] = [
     (
         Code::CliUsage,
         "the command line is refused before any board is read",
-    ),
-    (
-        Code::RunUnshown,
-        "a failed run prints it in place of its output; an entry is never a run's output",
     ),
     (
         Code::OutputUnheld,

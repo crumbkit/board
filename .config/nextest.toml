@@ -36,14 +36,6 @@ slow-timeout = { period = "60s", terminate-after = 2 }
 filter = 'binary_id(board-cli::built_in_boundary) & test(/^tests::built_in::boundary::examples::parts::/)'
 slow-timeout = { period = "60s", terminate-after = 4 }
 
-# The credential warning tests run the real gitleaks over many credential
-# shapes. They took up to 31 seconds in ci run 52879929976, but up to 66.3
-# seconds in a full local run on the owner's Mac with four test threads on 31
-# December 2026, too close to the default 90 s, so they get two minutes.
-[[profile.default.overrides]]
-filter = '(package(board-ops) & test(/^put::tests::credential::warned::/)) | (binary_id(board-cli::bin/board) & test(/^tests::credential::warned::/))'
-slow-timeout = { period = "60s", terminate-after = 2 }
-
 # The hint-walk tests, one for each part of the starts, start first in their
 # shard, as the override below says, and run each step under crumbkit-test's
 # fixed 10-second limit. Beside three other test threads for its whole run

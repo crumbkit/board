@@ -75,19 +75,19 @@ pub(crate) struct Checking {
     ///
     /// For a data file that is not a record. Board parses nothing, keeps every byte and field, and
     /// the put warns with `board::put::unchecked`. Bytes that are not JSON make `board check`
-    /// report the file degraded. An object with a `$type` is a record and is refused. The
-    /// credential scan, the lock and the size limit still apply, nothing under `.board/` is
-    /// stored, and a path through a mount is refused.
+    /// report the file degraded. An object with a `$type` is a record and is refused. The lock
+    /// and the size limit still apply, nothing under `.board/` is stored, and a path through a
+    /// mount is refused.
     #[arg(long, conflicts_with_all = ["strict", "file", "batch", "new"])]
     pub(crate) as_is: bool,
 }
 
-/// How this run's writes are scanned for credentials: with the gitleaks
-/// the environment names, which is `board_ops::gitleaks::TRUSTED` on the
-/// command line and never one found on `PATH`, in scratch directories
-/// under the cache. With no cache directory every scan refuses as
-/// unscanned, so nothing is written unscanned. In a test that names no
-/// gitleaks, nothing is scanned.
+/// How `board sync` (before pushing) and `put --file` (before uploading to a
+/// store) scan for credentials: with the gitleaks the environment names,
+/// which is `board_ops::gitleaks::TRUSTED` on the command line and never one
+/// found on `PATH`, in scratch directories under the cache. With no cache
+/// directory every scan refuses as unscanned, so nothing is pushed or
+/// uploaded unscanned. In a test that names no gitleaks, nothing is scanned.
 pub(crate) fn credentials(context: &Context) -> Option<Credentials> {
     let environment = &context.environment;
     let program = environment

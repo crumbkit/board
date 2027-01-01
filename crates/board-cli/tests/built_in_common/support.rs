@@ -305,42 +305,6 @@ pub(crate) fn built_in_plugins(plugins: Vec<&'static dyn board_ops::Plugin>) -> 
     board_ops::BuiltIn(Box::leak(plugins.into_boxed_slice()))
 }
 
-/// The unshown refusal's message up to its reason, the approved text.
-const UNSHOWN: &str = "the command failed, and the credential scan of what it printed could not finish, so Board prints none of it: ";
-
-/// The unshown refusal's help, the approved text.
-const UNSHOWN_HELP: &str = "install or update gitleaks (`brew install gitleaks`), or run the command again when the machine is less busy";
-
-/// The reason the unshown refusal gives, when `output` printed that
-/// refusal and nothing else: three lines on stderr, or one
-/// board/failure/v1 document on stdout, which names no fields.
-pub(crate) fn unshown_reason(output: &Output) -> Option<String> {
-    if output.error.as_deref() != Some("board::run::unshown") {
-        return None;
-    }
-    let (stdout, stderr) = (text(&output.stdout), text(&output.stderr));
-    if stdout.is_empty() {
-        let help = format!("\n  help:  {UNSHOWN_HELP}\n  code:  board::run::unshown\n");
-        let why = (stderr.strip_prefix("error: "))
-            .and_then(|rest| rest.strip_prefix(UNSHOWN))
-            .and_then(|rest| rest.strip_suffix(&help))?;
-        return (!why.contains('\n')).then(|| why.to_owned());
-    }
-    let document: Value = serde_json::from_str(&stdout).ok()?;
-    let why = document["message"]
-        .as_str()?
-        .strip_prefix(UNSHOWN)?
-        .to_owned();
-    let expected = json!({
-        "schema": "board/failure/v1",
-        "code": "board::run::unshown",
-        "message": format!("{UNSHOWN}{why}"),
-        "recovery": {"kind": "hint", "text": UNSHOWN_HELP},
-    });
-    let one_line = stdout.ends_with('\n') && stdout.trim_end().lines().count() == 1;
-    (stderr.is_empty() && one_line && document == expected).then_some(why)
-}
-
 /// The absolute path of the real gitleaks on the PATH these tests run
 /// with, which a test names because Board never searches `PATH` for it.
 pub(crate) fn gitleaks() -> OsString {

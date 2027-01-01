@@ -2,11 +2,12 @@
 //! (docs/architecture/writes/sync/fresh.md), and the fetch of a mounted
 //! clone that a sync starts.
 
+use std::convert::Infallible;
 use std::time::{Duration, SystemTime};
 
 use board_model::ObjectId;
 
-use super::{SyncError, Synced};
+use super::{Pushing, SyncError, SyncMode, Synced};
 use crate::git::Repository;
 use crate::transport::{self, Deadline, Upstream};
 
@@ -57,10 +58,29 @@ impl Repository {
         deadline: Deadline,
         wait: Duration,
     ) -> Result<Synced, SyncError> {
-        if let Some(synced) = self.fetched_within(push, within)? {
-            return Ok(synced);
+        match self.sync_unless_fetched_checking(push, within, deadline, wait, &mut |_| {
+            Ok::<(), Infallible>(())
+        })? {
+            Ok(synced) => Ok(synced),
+            Err(never) => match never {},
         }
-        self.sync(push, deadline, wait)
+    }
+
+    /// As [`Self::sync_unless_fetched`], running `check` before every push
+    /// via [`Self::sync_in_checking`] when a full sync runs. A fresh fetch
+    /// that pushes nothing never calls `check`.
+    pub fn sync_unless_fetched_checking<E>(
+        &self,
+        push: bool,
+        within: Duration,
+        deadline: Deadline,
+        wait: Duration,
+        check: &mut dyn FnMut(&Pushing) -> Result<(), E>,
+    ) -> Result<Result<Synced, E>, SyncError> {
+        if let Some(synced) = self.fetched_within(push, within)? {
+            return Ok(Ok(synced));
+        }
+        self.sync_in_checking(SyncMode::Plain, push, deadline, wait, check)
     }
 
     /// HEAD as a sync that fetched nothing reports it, when the last fetch

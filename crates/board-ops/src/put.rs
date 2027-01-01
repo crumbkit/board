@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use board_model::{
     BINARY_NAME, Classified, Code, Fields, Found, Lined, Location, LogicalPath, MAX_PATH_BYTES,
-    MAX_RECORD_BYTES, Object, ObjectId, PathError, RecordType, Role, canonical_json, classify,
-    parse_json,
+    MAX_RECORD_BYTES, Object, ObjectId, PathError, RecordType, Refusal, Role, canonical_json,
+    classify, parse_json,
 };
 use board_tree::{
     Directory, GitError, LOCK_WAIT, Lock, PinError, Reader, ResolveError, Resolver, Working,
@@ -24,21 +24,18 @@ use crate::verdict::{self, Admitted, Fault, SchemaFound};
 
 mod bulk;
 mod commit;
-mod credential;
+pub(crate) mod credential;
 pub(crate) mod drops;
-mod echo;
 mod kept;
 mod refreshing;
 mod report;
 mod schemas;
-pub(crate) mod seam;
 mod trailer;
 mod warn;
 pub use bulk::Bulk;
-pub use credential::{Credential, Credentials, try_shown_output};
+pub use credential::{Credential, Credentials};
 pub use drops::Dropped;
 pub(crate) use drops::Drops;
-pub use echo::Redacted;
 pub use kept::KeptRefusal;
 pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
@@ -123,7 +120,7 @@ impl Board {
         bytes: &[u8],
         wait: Duration,
     ) -> Result<PutReport, PutError> {
-        (self.put_record(path, expect, bytes, wait, None)).map_err(|error| self.echoless(error))
+        self.put_record(path, expect, bytes, wait, None)
     }
 
     /// [`Board::put_waiting`], with the `--var` that names no placeholder
@@ -168,21 +165,7 @@ impl Board {
 
     /// Checks one record and finds where it lands in `view`, under the lock
     /// that the write will hold, so that what is checked is what is written.
-    /// A refusal never prints a path gitleaks finds a credential in.
     pub(crate) fn prepare<'b>(
-        &'b self,
-        lock: &Lock,
-        view: &mut Resolver<'_, '_>,
-        schemas: &mut Schemas<'b>,
-        path: &LogicalPath,
-        expect: Expect,
-        bytes: &[u8],
-    ) -> Result<Prepared, PutError> {
-        (self.prepare_record(lock, view, schemas, path, expect, bytes))
-            .map_err(|error| self.unechoed(path, error))
-    }
-
-    fn prepare_record<'b>(
         &'b self,
         _lock: &Lock,
         view: &mut Resolver<'_, '_>,
@@ -244,20 +227,17 @@ impl Board {
     }
 
     /// `bytes` after the drops of a command-line put, or as given when this
-    /// board makes none, with each span gitleaks flags in a
-    /// dropped or kept key's pointer shown as `*`.
+    /// board makes none.
     pub(crate) fn dropped<'a, 'b>(
         &'b self,
         schemas: &mut Schemas<'b>,
         bytes: &'a [u8],
     ) -> drops::Applied<'a> {
-        let mut applied = if self.writing.drops_unnamed_fields {
+        if self.writing.drops_unnamed_fields {
             drops::Applied::dropping(bytes, |record_type| schemas.schema(self, record_type).ok())
         } else {
             drops::Applied::none(bytes)
-        };
-        self.redacting(&mut |each| applied.pointers(each));
-        applied
+        }
     }
 
     /// Compares every expect under `lock`, the lock the records were
@@ -297,18 +277,10 @@ impl Board {
         );
         stale.extend(Self::unreadable_floors(prepared));
         if !stale.is_empty() {
-            let stale = (stale.into_iter())
-                .map(|(at, error)| match prepared.get(at) {
-                    Some(item) => (at, self.unechoed(&item.path, error)),
-                    None => (at, error),
-                })
-                .collect();
             return Err(Failure::Lines(stale));
         }
         self.keep_board_id(prepared, removed)
             .map_err(Failure::Lines)?;
-        let scan = self.scan_credentials(prepared, &self.marked(message));
-        Self::refuse_found(scan.map_err(Failure::Error)?)?;
         for (item, previous) in prepared.iter().zip(previous) {
             let blob = repository.blob_id(&item.canonical);
             let location = Location {
@@ -349,11 +321,11 @@ impl Board {
         let dropped = (prepared.iter().zip(&writes))
             .flat_map(|(item, written)| item.drops.at(&written.display))
             .collect();
-        Ok(self.shown_report(PutReport {
+        Ok(PutReport {
             removed,
             dropped,
             ..PutReport::new(writes, commit)
-        }))
+        })
     }
 
     /// Checks `bytes` as `check` checks a record, with its codes, and
@@ -578,28 +550,18 @@ pub enum PutError {
     /// The board a built-in plugin's put opens again cannot be opened.
     #[error(transparent)]
     Open(Box<OpenError>),
-    /// A line the write adds holds what gitleaks finds as a credential, or
+    /// An attachment upload holds what gitleaks finds as a credential, or
     /// is still escaped after Board decodes it as often as it does
     /// (the rule `board-escape-depth`).
     #[error("{}", credential::message(.0))]
     Credential(Box<Credential>),
-    /// A new path or the commit message holds what gitleaks finds as a
-    /// credential; the refusal names neither.
-    #[error(
-        "a new path or the commit message of this write holds a credential that gitleaks's {rule} rule finds, so nothing is written"
-    )]
-    NamedCredential { rule: String },
-    /// The credential scan could not finish.
-    #[error("the credential scan could not finish, so nothing is written: {why}")]
+    /// The attachment upload's credential scan could not finish.
+    #[error("the credential scan could not finish, so nothing was uploaded: {why}")]
     Unscanned { why: String },
     /// A line of a batch that asks to be strict, refused for what Board
     /// would otherwise write with this warning.
     #[error("{}", .0.refusal)]
     Strict(Box<Warning>),
-    /// Another refusal whose text held a span gitleaks flags, shown with
-    /// `*` in its place (`Board::echoless`).
-    #[error("{}", .0.message)]
-    Redacted(Box<Redacted>),
 }
 
 impl From<EffectError> for PutError {
@@ -651,10 +613,22 @@ impl PutError {
             Self::Effect(error) => error.code(),
             Self::Open(error) => error.code(),
             Self::BadPlugin { .. } => Code::ConfigInvalid,
-            Self::Credential(_) | Self::NamedCredential { .. } => Code::PutCredential,
+            Self::Credential(_) => Code::PutCredential,
             Self::Unscanned { .. } => Code::PutUnscanned,
-            Self::Redacted(shown) => shown.code,
             Self::Strict(warning) => warning.code,
+        }
+    }
+
+    /// This failure as Board reports it.
+    pub fn refusal(&self) -> Refusal {
+        match self {
+            Self::Effect(error) => error.refusal(),
+            Self::Refs(error) => remove::unsearched(error),
+            Self::Credential(found) if found.rule == credential::ESCAPE_DEPTH => {
+                Refusal::new(self.code(), self, &self.fields())
+                    .with_hint(credential::ESCAPE_DEPTH_HINT)
+            }
+            _ => Refusal::new(self.code(), self, &self.fields()),
         }
     }
 
@@ -713,11 +687,9 @@ impl PutError {
             Self::Effect(error) => error.fields(),
             Self::Open(error) => error.fields(),
             Self::Credential(found) => credential::fields(found),
-            Self::Redacted(shown) => shown.fields.clone(),
             Self::Strict(warning) => warning.fields.clone(),
             Self::HeadMoved { .. }
             | Self::Unscanned { .. }
-            | Self::NamedCredential { .. }
             | Self::Line { .. }
             | Self::TooManyLines
             | Self::Path(_)
