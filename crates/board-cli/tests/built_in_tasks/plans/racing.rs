@@ -247,7 +247,7 @@ pub(super) fn holding(records: &[(&str, Value)]) -> Rc<Fixture> {
         .write("projects/b.md", "# B\n")
         .write(
             "changes/done.json",
-            &json!({"$type": "changes/change/v1", "title": "c", "mount": "/", "phase": "done"})
+            &json!({"$type": "changes/change/v2", "title": "c", "mount": "/", "phase": "done"})
                 .to_string(),
         );
     for (path, body) in records {

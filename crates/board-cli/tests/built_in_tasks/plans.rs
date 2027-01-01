@@ -703,7 +703,7 @@ fn with_changes() -> Fixture {
     let board = Fixture::enabling(&["plans", "changes"]);
     for name in ["c", "d"] {
         let change = json!({
-            "$type": "changes/change/v1", "title": name, "mount": "/", "phase": "plan",
+            "$type": "changes/change/v2", "title": name, "mount": "/", "phase": "plan",
         });
         board.write(&format!("changes/{name}.json"), &change.to_string());
     }

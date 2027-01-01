@@ -206,7 +206,7 @@ fn list_keeps_one_state_one_area_or_the_unfiled_artifacts() {
     let board = board();
     let filed = json!({"subject": ["/changes/a"], "shows": "The step list.", "state": "shown", "area": ["dashboard/flows"]});
     board
-        .write("changes/a.json", r#"{"$type": "changes/change/v1"}"#)
+        .write("changes/a.json", r#"{"$type": "changes/change/v2"}"#)
         .write("artifacts/A.json", &artifact(A, &filed))
         .write(
             "artifacts/B.json",
@@ -234,7 +234,7 @@ fn a_subject_naming_any_record_file_or_folder_is_valid_and_one_naming_nothing_is
  {
     let board = board();
     board
-        .write("changes/a.json", r#"{"$type": "changes/change/v1"}"#)
+        .write("changes/a.json", r#"{"$type": "changes/change/v2"}"#)
         .write("changes/c.json", r#"{"$type": "changes/plan/v1"}"#)
         .write("tasks/v4.json", r#"{"$type": "tasks/task/v4"}"#)
         .write("suites/s/runs/1.json", r#"{"$type": "runs/run/v1"}"#)
@@ -310,8 +310,8 @@ fn list_keeps_the_artifacts_whose_subject_is_a_folder_and_none_for_another_folde
 fn list_keeps_the_artifacts_whose_subject_reaches_the_path_through_a_link() {
     let board = board();
     board
-        .write("changes/a.json", r#"{"$type": "changes/change/v1"}"#)
-        .write("changes/b.json", r#"{"$type": "changes/change/v1"}"#)
+        .write("changes/a.json", r#"{"$type": "changes/change/v2"}"#)
+        .write("changes/b.json", r#"{"$type": "changes/change/v2"}"#)
         .write(
             "work/a.json",
             r#"{"$type": "board/mount/v1", "path": "/changes/a"}"#,
@@ -595,7 +595,7 @@ fn an_import_without_an_account_is_refused_and_one_with_it_is_admitted() {
 #[test]
 fn record_writes_a_new_artifact_in_draft_with_its_subject_once() {
     let board = board();
-    board.write("changes/a.json", r#"{"$type": "changes/change/v1"}"#);
+    board.write("changes/a.json", r#"{"$type": "changes/change/v2"}"#);
     let input = json!({"url": A, "account": ACCOUNT, "subject": ["/changes/a"]});
     let output = given(&board, "record", &input);
     assert_eq!(
@@ -653,7 +653,7 @@ fn record_gives_a_held_artifact_without_a_subject_the_one_the_session_names() {
 fn record_names_the_shown_or_agreed_artifacts_of_the_same_subject_and_not_a_draft_one() {
     let board = board();
     board
-        .write("changes/a.json", r#"{"$type": "changes/change/v1"}"#)
+        .write("changes/a.json", r#"{"$type": "changes/change/v2"}"#)
         .write(
             "artifacts/A.json",
             &artifact(A, &json!({"subject": ["/changes/a"], "state": "shown"})),
@@ -735,7 +735,7 @@ fn set_on_a_path_that_holds_no_artifact_is_refused_and_on_an_artifact_is_admitte
     let board = board();
     board
         .write("artifacts/A.json", &artifact(A, &json!({})))
-        .write("notes/a.json", r#"{"$type": "changes/change/v1"}"#);
+        .write("notes/a.json", r#"{"$type": "changes/change/v2"}"#);
     for path in ["/artifacts/Z", "/notes/a"] {
         let failure = board.refusal("artifacts.set", &["--path", path, "--shows", "The plan."]);
         assert_eq!(failure["code"], "artifacts::artifact::not_found", "{path}");
@@ -980,7 +980,7 @@ fn list_lists_an_artifact_and_a_version_holding_values_this_board_does_not_know_
 fn record_writes_an_artifact_whose_subject_board_cannot_read_as_it_writes_one_it_can() {
     let board = board();
     board
-        .write("changes/a.json", r#"{"$type": "changes/change/v1"}"#)
+        .write("changes/a.json", r#"{"$type": "changes/change/v2"}"#)
         .write("orders/a.json", r#"{"$type": "orders/order/v1"}"#);
     for (url, path, subject) in [
         (A, "artifacts/A.json", "/changes/a"),

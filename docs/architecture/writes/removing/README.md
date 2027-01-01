@@ -42,7 +42,7 @@ a removal does not leave references dangling without saying so.
   without the reference or with a new target and run rm again, or pass
   `--leave-dangling`.
 - A change's `surfaced` list (a `/surfaced/<n>` pointer in a
-  `changes/change/v1` or `v2`) and a Markdown link do not refuse. When only
+  `changes/change/v2`) and a Markdown link do not refuse. When only
   these name a removed path, rm removes it, exits 0 and prints one
   `warning: board::rm::referenced_softly: <path> is listed by <referrer> at
   <pointer or link>` line per referrer on stderr, up to 20, then one that

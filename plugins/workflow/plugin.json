@@ -140,7 +140,6 @@
     "changes/approval/v2",
     "changes/amendment/v1",
     "changes/attempt/v1",
-    "changes/change/v1",
     "changes/change/v2",
     "changes/conformance/v1",
     "changes/fix/v1",
@@ -152,9 +151,7 @@
     "changes/settings/v1",
     "changes/stop/v1",
     "changes/understanding/v1",
-    "github/issue/v1",
     "github/issue/v2",
-    "github/pull/v1",
     "github/pull/v2"
   ],
   "capabilities": [

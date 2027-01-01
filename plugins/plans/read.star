@@ -8,7 +8,6 @@ ELSEWHERE = "plans/asked-elsewhere/v1"
 
 # The field that says whether the work of each type still goes on.
 STATES = {
-    "changes/change/v1": "phase",
     "changes/change/v2": "phase",
     "changes/change/v3": "step",
     "tasks/task/v2": "status",

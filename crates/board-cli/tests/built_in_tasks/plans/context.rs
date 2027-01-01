@@ -13,7 +13,7 @@ fn open_waiting_and_sweep_take_the_questions_whose_refs_name_the_context() {
     let board = Fixture::enabling(&["plans", "changes"]);
     let (library, commit) = repository(&[], &[("docs/a.md", "# A\n".to_owned())]);
     mount(&board, "repos/board.json", &library, commit);
-    let ended = json!({"$type": "changes/change/v1", "title": "c", "mount": "/", "phase": "done"});
+    let ended = json!({"$type": "changes/change/v2", "title": "c", "mount": "/", "phase": "done"});
     let blocked = |refs: &[&str]| {
         open(&json!({"$type": "plans/question/v2", "refs": refs, "blocks": "/changes/c"}))
     };

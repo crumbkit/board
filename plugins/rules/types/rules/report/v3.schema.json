@@ -1684,7 +1684,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`rules/report/v3`: every rule, group and compliance suite that reaches\none repository, what each found, where the repository's own rules differ\nfrom the imposed set, and every refusal met while reading them.\n\n`board rules report` prints one and writes nothing. File paths are from\nthe repository's root, so reports from different boards agree. A reader\nreads `result`, a group's `state` and a field list through `Open`, so a\nvalue a later Board adds reads as unknown. Board 0.1.9 printed\n`rules/report/v2`, which gives a pattern rule `written` and has no\n`findings`, `over_level`, `too_deep`, `unreached`, `broken_links`,\n`missing` or `lacking`, and Board 0.1.3 printed `rules/report/v1`, which also has no\n`pins`, `targets`, `judged_by`, `owed_by` or `severity`; Board still\nships both schemas.",
+  "description": "`rules/report/v3`: every rule, group and compliance suite that reaches\none repository, what each found, where the repository's own rules differ\nfrom the imposed set, and every refusal met while reading them.\n\n`board rules report` prints one and writes nothing. File paths are from\nthe repository's root, so reports from different boards agree. A reader\nreads `result`, a group's `state` and a field list through `Open`, so a\nvalue a later Board adds reads as unknown. Board 0.1.9 printed\n`rules/report/v2`, which gives a pattern rule `written` and has no\n`findings`, `over_level`, `too_deep`, `unreached`, `broken_links`,\n`missing` or `lacking`, and Board 0.1.3 printed `rules/report/v1`, which also has no\n`pins`, `targets`, `judged_by`, `owed_by` or `severity`.",
   "properties": {
     "$type": {
       "const": "rules/report/v3",

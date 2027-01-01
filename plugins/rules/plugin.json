@@ -14,11 +14,7 @@
     "rules/rule/v1",
     "rules/source/v1",
     "rules/group/v1",
-    "rules/report/v3",
-    "rules/report/v2",
-    "rules/report/v1",
-    "controls/control/v1",
-    "controls/source/v1"
+    "rules/report/v3"
   ],
   "capabilities": [
     {

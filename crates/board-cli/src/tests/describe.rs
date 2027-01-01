@@ -301,7 +301,7 @@ fn schemas_show_prints_outside_a_board_the_schema_plugin_enable_writes_for_a_plu
     let written = std::fs::read(
         board
             .workdir()
-            .join(".board/types/rules/report/v1.schema.json"),
+            .join(".board/types/rules/report/v3.schema.json"),
     )
     .unwrap();
     let mut written: Value = serde_json::from_slice(&written).unwrap();
@@ -314,22 +314,22 @@ fn schemas_show_prints_outside_a_board_the_schema_plugin_enable_writes_for_a_plu
             &["schemas", "show", "--json", "--no-input", "--", id],
         )
     };
-    let shown = show("rules/report/v1");
+    let shown = show("rules/report/v3");
     assert_eq!(shown.code, 0, "{}", text(&shown.stderr));
     let row = &json(&shown)["data"][0];
-    assert_eq!(row["id"], "rules/report/v1");
+    assert_eq!(row["id"], "rules/report/v3");
     assert_eq!(row["schema"], written);
-    let misspelt = show("rules/reprot/v1");
+    let misspelt = show("rules/reprot/v3");
     assert_eq!(misspelt.code, 1, "{}", text(&misspelt.stdout));
     let failure = &json(&misspelt)["failures"][0];
     assert_eq!(failure["code"], "board::schemas::not_found");
-    assert_eq!(failure["message"], "board has no document rules/reprot/v1");
+    assert_eq!(failure["message"], "board has no document rules/reprot/v3");
     assert_eq!(
         failure["recovery"],
         json!({"kind": "run", "call": "board schemas list"})
     );
     // The board's own copy, even one that differs, changes nothing.
-    board.write(".board/types/rules/report/v1.schema.json", Item::File("{}"));
+    board.write(".board/types/rules/report/v3.schema.json", Item::File("{}"));
     let inside = board_built_in(
         board.workdir(),
         &[
@@ -338,7 +338,7 @@ fn schemas_show_prints_outside_a_board_the_schema_plugin_enable_writes_for_a_plu
             "--json",
             "--no-input",
             "--",
-            "rules/report/v1",
+            "rules/report/v3",
         ],
     );
     assert_eq!(inside.code, 0, "{}", text(&inside.stderr));
@@ -411,7 +411,7 @@ fn schemas_show_keeps_the_order_of_documents_plugin_types_and_unknown_ids() {
             "--json",
             "--no-input",
             "--",
-            "rules/report/v1",
+            "rules/report/v3",
             "nothing/here/v1",
             "board/check-report/v3",
         ],
@@ -421,7 +421,7 @@ fn schemas_show_keeps_the_order_of_documents_plugin_types_and_unknown_ids() {
     let ids: Vec<&str> = (shown["data"].as_array().unwrap().iter())
         .map(|row| row["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["rules/report/v1", "board/check-report/v3"]);
+    assert_eq!(ids, ["rules/report/v3", "board/check-report/v3"]);
     let failure = &shown["failures"][0];
     assert_eq!(failure["code"], "board::schemas::not_found");
     assert_eq!(failure["key"], "nothing/here/v1");

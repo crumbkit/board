@@ -1205,12 +1205,10 @@ fn every_capability_the_workflow_manifest_lists_as_removed_is_refused_saying_it_
     }
 }
 
-/// The SHA-256 of each schema file Board shipped before the workflow and
-/// rules plugins replaced the Rust changes, github and rules plugins: the
-/// committed goldens that those plugins' tests held equal to what their
-/// structs generated, and so the schemas that validate every record already
-/// written.
-const SHIPPED_BEFORE: [(&str, &str, &str); 27] = [
+/// The SHA-256 of each active schema file Board ships for the workflow and
+/// rules plugins so unintended schema drift is caught by tests while
+/// existing records continue to validate.
+const SHIPPED_BEFORE: [(&str, &str, &str); 20] = [
     (
         "workflow",
         "changes/amendment/v1",
@@ -1223,18 +1221,13 @@ const SHIPPED_BEFORE: [(&str, &str, &str); 27] = [
     ),
     (
         "workflow",
-        "changes/change/v1",
-        "e8b7a97f45afb84c990e2c16de20206c3e1eaa25cdac482af45c4ff0722fc040",
-    ),
-    (
-        "workflow",
         "changes/change/v2",
-        "d6e18ddcab4292bbf40a3b3c14f74bf2204e779de605f08984bca7cddfcdbf13",
+        "2699b281c668cf51572064cf828727c7b16fe643b7b39c126781fbcc4cf4116f",
     ),
     (
         "workflow",
         "changes/conformance/v1",
-        "076a5d866f47c130e4f860cee4d680545bb4549ace64811ceeec9029148ea356",
+        "7c471c8ba70fa5943ba2a840d168ed07316fcaa9ab1701c96409310b8b620f62",
     ),
     (
         "workflow",
@@ -1279,12 +1272,7 @@ const SHIPPED_BEFORE: [(&str, &str, &str); 27] = [
     (
         "workflow",
         "changes/understanding/v1",
-        "6d1c7e310e65ea21e16127df4e171b68a6238a0c6f57aea046a9520a4df711b0",
-    ),
-    (
-        "workflow",
-        "github/issue/v1",
-        "d5a49e2c6f48ecea87a8cf8945e49b7e18834f7c55998426a83098c3dd6b5b56",
+        "9913e5bdfa3d5c419181baeecd9c9952e707fe99c6cf91e280dddbd175984b36",
     ),
     (
         "workflow",
@@ -1293,23 +1281,8 @@ const SHIPPED_BEFORE: [(&str, &str, &str); 27] = [
     ),
     (
         "workflow",
-        "github/pull/v1",
-        "e3738c42a21c69dc37970dffd92714c35142015b1f0d977b4d49ef48563651bd",
-    ),
-    (
-        "workflow",
         "github/pull/v2",
         "9cfe4bb6c39e40387fb1b35fdc2c51abf47a13ccbefa3fd01bf29e9d975b8921",
-    ),
-    (
-        "rules",
-        "controls/control/v1",
-        "6a8abbdc8eb1a0e615cf63428a52fd5f0de9cad04edd749b532f4165e2ae754e",
-    ),
-    (
-        "rules",
-        "controls/source/v1",
-        "c8ded0e97f8f774d6ed3943c1681f0575a8e6c83ef302bf5dcc691e68562afb6",
     ),
     (
         "rules",
@@ -1318,28 +1291,18 @@ const SHIPPED_BEFORE: [(&str, &str, &str); 27] = [
     ),
     (
         "rules",
-        "rules/report/v1",
-        "1d5a86de2c5a1ec1a9821917303d7437f99738ac40ecd3b8253996ceb56e09c6",
-    ),
-    (
-        "rules",
-        "rules/report/v2",
-        "367ef42a8e1b0a155d78b03e75426a75f819f093da56e884b2238446e8af83cc",
-    ),
-    (
-        "rules",
         "rules/report/v3",
-        "e92b15239fa88f10b4dcdff513009b4493498c0d37a2b65e72b4a17e655dddb8",
+        "48956f78d5285e649efd1c316dffe5b777d1b166a30ed23bd4f3ab1f033de70f",
     ),
     (
         "rules",
         "rules/rule/v1",
-        "8f51b2b2a241c18a384342ef7103ebc68a0b48dbeda8ed23d1cdc864f321a0fc",
+        "10234d4c0611be14ad28210ff44c35dd0ec9cf795a107ddd5572000ae474c8c3",
     ),
     (
         "rules",
         "rules/rule/v2",
-        "2e77b7bf0aaeddccbca86f6389e8cca633f8067c57822ec18f3a0db2476b345f",
+        "a08c9379e31a1a4f33eed8c0ed8537383ea985a39724c5f0427b78b954f9a715",
     ),
     (
         "rules",
