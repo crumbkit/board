@@ -1,4 +1,4 @@
-//! `board search`: a query in Board's search syntax ([`board_search`]),
+//! `board search`: a query in Board's search syntax ([`syntax`]),
 //! compiled to one SQL statement over the `entries` view and run through
 //! the same snapshot as `board query` (docs/commands/search.md).
 //!
@@ -9,11 +9,11 @@
 //! folds Unicode case, so a warm search reads no prose. Before any body is
 //! read, each such word that is not rare narrows the entries to those the
 //! trigram indexes `bodies_fts` and `texts_fts` find for it, or whose path
-//! or heading holds it ([`Board::narrowed`]). A shorter word,
+//! or heading holds it (`Board::narrowed`). A shorter word,
 //! which a trigram index cannot answer, and every word against a path, a
 //! title or a body, match with SQLite's `LIKE`, which folds ASCII case as it
 //! compares, so no lower-case copy of a body is made. `type:` takes
-//! the short names of [`board_search::fields::TYPES`], each matching every
+//! the short names of [`fields::TYPES`], each matching every
 //! version of its type, and `type:doc` the entries with no `$type`.
 //! `from:` matches `by.person`, `by.agent` or `by.program`, and `from:me`
 //! the owner the known boards file names. `path:` matches the start of the
@@ -25,15 +25,21 @@
 
 use std::path::Path;
 
-use board_search::fields::{self, short_type};
-use board_search::{Field, Part, Query, QueryError as SyntaxError, Term};
 use serde_json::Value;
 
 use board_index::{Deadline, View};
 
 use crate::board::Board;
-use crate::query::{QueryError, TYPED_QUERY_TIME, retried};
+use crate::query::{QueryError as IndexQueryError, TYPED_QUERY_TIME, retried};
 use sql::type_range;
+use syntax::fields::short_type;
+
+pub mod syntax;
+
+pub use syntax::{
+    ErrorCode, Field, MAX_CHARS, Part, Query, QueryError, Span, Term, Value as SyntaxValue, fields,
+    parse,
+};
 
 /// The most results `search` returns unless asked otherwise.
 pub const SEARCH_LIMIT: usize = 50;
@@ -132,7 +138,7 @@ impl Board {
         limit: usize,
         after: Option<&Cursor>,
         cache: Option<&Path>,
-    ) -> Result<SearchReport, QueryError> {
+    ) -> Result<SearchReport, IndexQueryError> {
         let report = retried(|| {
             let (view, memory) = self.decided(cache)?;
             // The count and the page share one deadline, so a search waits
@@ -165,7 +171,7 @@ impl Board {
         view: &View,
         statement: &Statement,
         deadline: &Deadline,
-    ) -> Result<Statement, QueryError> {
+    ) -> Result<Statement, IndexQueryError> {
         if statement.candidates.is_empty() {
             return Ok(statement.clone());
         }
@@ -248,7 +254,7 @@ pub struct Statement {
 /// Returns every `path:` value that does not start with `/` and every
 /// `from:me` when `owner` is `None`, in the order of the text, so nothing
 /// runs for a query with an error.
-pub fn compile(query: &Query, owner: Option<&str>) -> Result<Statement, Vec<SyntaxError>> {
+pub fn compile(query: &Query, owner: Option<&str>) -> Result<Statement, Vec<QueryError>> {
     let mut errors = fields::check(query);
     let (mut filters, mut words) = (Vec::new(), Vec::new());
     let mut ranked = Vec::new();
@@ -376,7 +382,7 @@ fn condition(
     part: &Part,
     owner: Option<&str>,
     trigrams: &[String],
-) -> Result<String, Vec<SyntaxError>> {
+) -> Result<String, Vec<QueryError>> {
     let matched = match &part.term {
         Term::Word { text } | Term::Phrase { text } => {
             let (body, prose, path) =

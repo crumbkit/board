@@ -61,7 +61,7 @@ fn every_built_in_plugin_with_starlark_code_is_in_one_copies_group_or_named_unte
     );
     let mut with_code = Vec::new();
     let mut without_capability = Vec::new();
-    for plugin in board_plugins::BUILT_IN.0 {
+    for plugin in board_ops::BUILT_IN.0 {
         if plugin.starlark().is_none() {
             continue;
         }
@@ -84,7 +84,7 @@ fn every_built_in_plugin_with_starlark_code_is_in_one_copies_group_or_named_unte
 /// `fields.stderr`.
 fn runs_its_built_in_code_beside_a_copy_and_warns_once(names: &[&str]) {
     for &name in names {
-        let plugin = (board_plugins::BUILT_IN.0.iter())
+        let plugin = (board_ops::BUILT_IN.0.iter())
             .find(|plugin| plugin.manifest().name.as_str() == name)
             .unwrap_or_else(|| panic!("Board has no built-in plugin {name}"));
         let manifest = plugin.manifest();

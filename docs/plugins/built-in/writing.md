@@ -25,9 +25,9 @@ Make `plugins/<name>/`:
 
 Then wire it in:
 
-1. In `crates/board-plugins/Cargo.toml`, add the feature `<name> = []`.
+1. In `crates/board-ops/Cargo.toml`, add the feature `<name> = []`.
 2. In `crates/board-cli/Cargo.toml`, add `<name>` to `default` and
-   `<name> = ["board-plugins/<name>"]`.
+   `<name> = ["board-ops/<name>"]`.
 3. Name the plugin in docs/plugins/built-in.md and docs/plugins.md.
 
 ## Tests

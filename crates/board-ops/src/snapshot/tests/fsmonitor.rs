@@ -146,7 +146,7 @@ fn fsmonitor_zero_walk_fast_path_and_command_parity() {
             .unwrap()
             .listed,
     );
-    let alpha = compile(&board_search::parse("alpha").unwrap(), None).unwrap();
+    let alpha = compile(&crate::search::parse("alpha").unwrap(), None).unwrap();
     let base_search = baseline
         .search(&alpha, 100, None, Some(cold_cache.path()))
         .unwrap()
@@ -227,7 +227,7 @@ fn fsmonitor_invalidates_on_edit_create_stage_and_delete() {
         task(r#", "note": "bravo", "project": "/projects/p""#),
     )
     .unwrap();
-    let bravo = compile(&board_search::parse("bravo").unwrap(), None).unwrap();
+    let bravo = compile(&crate::search::parse("bravo").unwrap(), None).unwrap();
     assert_eq!(
         open_built(root)
             .search(&bravo, 100, None, Some(cache.path()))

@@ -200,7 +200,7 @@ fn copys_help_says_which_copies_do_not_load_and_its_examples_name_one_that_does(
             let name = (example.split_once("--name "))
                 .and_then(|(_, rest)| rest.split_whitespace().next())
                 .unwrap_or_else(|| panic!("{example} names no plugin"));
-            let manifest = (board_plugins::BUILT_IN.0.iter())
+            let manifest = (board_ops::BUILT_IN.0.iter())
                 .map(|plugin| plugin.manifest())
                 .find(|manifest| manifest.name.as_str() == name)
                 .unwrap_or_else(|| panic!("{example} names no built-in plugin"));
@@ -1374,7 +1374,7 @@ fn called(line: &str) -> String {
         }
     }
     let plugin = words.get(at).and_then(|word| {
-        (board_plugins::BUILT_IN.0.iter())
+        (board_ops::BUILT_IN.0.iter())
             .map(|plugin| plugin.manifest())
             .find(|manifest| manifest.name.as_str() == word.as_str())
     });

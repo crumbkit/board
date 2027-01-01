@@ -15,7 +15,7 @@ mod folders;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// Each feature in board-plugins' Cargo.toml, each naming a shipped folder.
+/// Each feature in board-ops' Cargo.toml, each naming a shipped folder.
 fn features() -> Result<BTreeSet<String>, String> {
     let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
     let text =

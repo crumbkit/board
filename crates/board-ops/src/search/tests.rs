@@ -4,12 +4,10 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use super::{Cursor, ErrorCode, Hit, SearchReport, Span, Statement, compile, fields, parse};
+use crate::Board;
 use board_scenario::seed::mount_of;
 use board_scenario::{Item, Scenario};
-use board_search::{ErrorCode, Span, parse};
-
-use super::{Cursor, Hit, SearchReport, Statement, compile};
-use crate::Board;
 
 /// A schema that admits any object.
 const ANY: &str =
@@ -168,7 +166,7 @@ fn open(scenario: &Scenario) -> Board {
 /// The statement for `text`, with its `type:` values read as
 /// `board search` reads them.
 fn statement(text: &str) -> Statement {
-    let (query, _) = board_search::fields::read(&parse(text).unwrap());
+    let (query, _) = fields::read(&parse(text).unwrap());
     compile(&query, OWNER).unwrap()
 }
 

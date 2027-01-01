@@ -188,7 +188,7 @@ fn the_copies_list_names_every_built_in_plugin_with_starlark_code() {
         .map(|name| name.trim().trim_matches('"'))
         .filter(|name| !name.is_empty())
         .collect();
-    let mut shipped: Vec<String> = (board_plugins::BUILT_IN.0.iter())
+    let mut shipped: Vec<String> = (board_ops::BUILT_IN.0.iter())
         .filter(|plugin| plugin.starlark().is_some())
         .map(|plugin| plugin.manifest().name.as_str().to_owned())
         .collect();

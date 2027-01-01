@@ -204,9 +204,7 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
- "board-plugins",
  "board-scenario",
- "board-search",
  "board-tree",
  "board-types",
  "board-validate",
@@ -270,7 +268,6 @@ dependencies = [
  "board-plugin",
  "board-plugin-runtime",
  "board-scenario",
- "board-search",
  "board-tree",
  "board-types",
  "board-validate",
@@ -281,8 +278,11 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "sha2",
+ "strsim 0.11.1",
  "tempfile",
  "thiserror",
+ "toml",
 ]
 
 [[package]]
@@ -315,17 +315,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugins"
-version = "0.0.0"
-dependencies = [
- "board-ops",
- "board-validate",
- "serde_json",
- "tempfile",
- "toml",
-]
-
-[[package]]
 name = "board-scenario"
 version = "0.0.0"
 dependencies = [
@@ -333,18 +322,6 @@ dependencies = [
  "gix",
  "proptest",
  "tempfile",
-]
-
-[[package]]
-name = "board-search"
-version = "0.0.0"
-dependencies = [
- "proptest",
- "serde",
- "serde_json",
- "sha2",
- "strsim 0.11.1",
- "thiserror",
 ]
 
 [[package]]
@@ -4285,7 +4262,6 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
- "board-plugins",
  "board-tree",
  "board-validate",
  "jiff 0.2.37",

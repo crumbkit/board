@@ -269,7 +269,7 @@ pub(crate) fn warmed(root: &Path) -> Result<(Board, tempfile::TempDir, CheckRepo
     // One name serves every build, as each bench's cache is a new temporary
     // directory.
     board.built_by("xtask-bench");
-    board.build_in(board_plugins::BUILT_IN.0);
+    board.build_in(board_ops::BUILT_IN.0);
     let warm = tempfile::tempdir().map_err(|error| failed(&error))?;
     let checked = board
         .check_with(None, &checking(warm.path()))

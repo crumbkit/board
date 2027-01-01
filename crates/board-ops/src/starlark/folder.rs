@@ -1,6 +1,6 @@
 //! A plugin shipped as a folder, `plugins/<name>/` (docs/plugins/starlark.md,
 //! Shipped folders): its `plugin.json`, the schema of each type it lists,
-//! and its `main.star` when it offers capabilities, which board-plugins'
+//! and its `main.star` when it offers capabilities, which board-ops'
 //! build script embeds in the binary.
 
 use std::collections::HashMap;
@@ -57,7 +57,7 @@ impl Folder {
             let value = parse_json(self.manifest.as_bytes()).expect("the build script read it");
             Arc::new(
                 Manifest::built_in(value, Schema::later)
-                    .expect("board-plugins' tests read every manifest"),
+                    .expect("board-ops' tests read every manifest"),
             )
         })
     }

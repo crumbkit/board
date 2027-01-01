@@ -43,7 +43,7 @@ fn the_root_page_fits_its_budget_on_a_board_whose_plugin_line_is_longest() {
     let config = json!({"$type": "board/config/v1", "plugins": LONGEST_PLUGINS});
     board.write(".board/board.json", Item::File(&config.to_string()));
     let context = Context {
-        built_in: board_plugins::BUILT_IN,
+        built_in: board_ops::BUILT_IN,
         ..context_in(board.workdir())
     };
     let arguments = ["board", "-h"].map(std::ffi::OsString::from);

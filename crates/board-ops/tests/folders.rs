@@ -58,7 +58,7 @@ fn a_disabled_folder_embeds_nothing_and_an_enabled_one_embeds() {
     let none = generate(Path::new(FIXTURES), &features(), &|_| false).unwrap();
     assert_eq!(none.source, "built_in!()\n");
     let some = generate(Path::new(FIXTURES), &features(), &every).unwrap();
-    assert!(some.source.contains("board_ops::Folder"));
+    assert!(some.source.contains("crate::Folder"));
 }
 
 /// A scratch copy of the sample folder, changed by `change`.

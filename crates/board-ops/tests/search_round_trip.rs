@@ -2,7 +2,7 @@
 //! gives the same parts, over generated queries.
 #![cfg(test)]
 
-use board_search::{Field, Part, Query, Span, Term, Value, parse};
+use board_ops::search::syntax::{Field, Part, Query, Span, Term, Value, parse};
 use proptest::prelude::*;
 
 /// Any span: the printer ignores spans, and the comparison leaves them out.

@@ -89,7 +89,7 @@ impl Worktree {
             },
             terminal: false,
             shows_person: false,
-            built_in: board_plugins::BUILT_IN,
+            built_in: board_ops::BUILT_IN,
         };
         let arguments = [BINARY_NAME, "--json"]
             .into_iter()

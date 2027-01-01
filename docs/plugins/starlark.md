@@ -45,7 +45,7 @@ holds:
 - `SKILL.md` and `skills/`, which `board skills install` installs as it
   installs a Rust plugin's.
 
-board-plugins' build script (`build/folders.rs`) embeds each folder whose
+board-ops' build script (`build/folders.rs`) embeds each folder whose
 Cargo feature is on and registers it in `BUILT_IN` as a `board_ops::Folder`,
 whose `call` runs `main.star` through `run_shipped`. A folder's feature is
 empty, `<name> = []`; a feature that builds a crate `board-plugin-<name>`

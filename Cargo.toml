@@ -6,9 +6,7 @@ members = [
     "crates/board-ops",
     "crates/board-plugin",
     "crates/board-plugin-runtime",
-    "crates/board-plugins",
     "crates/board-scenario",
-    "crates/board-search",
     "crates/board-tree",
     "crates/board-types",
     "crates/board-validate",
@@ -31,9 +29,7 @@ board-index = { path = "crates/board-index", version = "0.0.0" }
 board-ops = { path = "crates/board-ops", version = "0.0.0" }
 board-model = { path = "crates/board-model", version = "0.0.0" }
 board-plugin = { path = "crates/board-plugin", version = "0.0.0" }
-board-search = { path = "crates/board-search", version = "0.0.0" }
 board-plugin-runtime = { path = "crates/board-plugin-runtime", version = "0.0.0" }
-board-plugins = { path = "crates/board-plugins", version = "0.0.0" }
 board-scenario = { path = "crates/board-scenario", version = "0.0.0" }
 board-tree = { path = "crates/board-tree", version = "0.0.0" }
 board-types = { path = "crates/board-types", version = "0.0.0" }

@@ -82,7 +82,7 @@ each match and quotes none of them.
 ## Developing
 
 The folder holds `plugin.json`, the record schema under `types/`,
-`main.star`, `SKILL.md` and `examples/`. board-plugins' build script embeds
+`main.star`, `SKILL.md` and `examples/`. board-ops' build script embeds
 it when the `boundary` feature is on (docs/plugins/starlark.md). The tests
 are in `crates/board-cli/tests/built_in_boundary/boundary.rs`, and
 `boundary/examples.rs` beside it runs both scripts with the real `board`,

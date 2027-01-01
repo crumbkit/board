@@ -157,7 +157,7 @@ pub(crate) fn changes() -> Vec<(String, String)> {
 fn opened(root: &Path) -> Result<Board, BenchError> {
     let mut board = Board::open(root, None).map_err(|error| failed(&error))?;
     board.built_by("xtask-bench");
-    board.build_in(board_plugins::BUILT_IN.0);
+    board.build_in(board_ops::BUILT_IN.0);
     Ok(board)
 }
 

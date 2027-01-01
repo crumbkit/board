@@ -6,7 +6,7 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `ask`, `boundary`, `pl
 [built-in/writing.md](built-in/writing.md) says how to write one.
 
 - A built-in plugin is a shipped folder, `plugins/<name>/`, behind an empty
-  feature `<name> = []` of `board-plugins` that board-cli enables by
+  feature `<name> = []` of `board-ops` that board-cli enables by
   default. The build embeds its `plugin.json`, schemas and `main.star` as a
   `board_ops::Folder` (docs/plugins/starlark.md, Shipped folders). No
   built-in plugin is a Rust crate any more.

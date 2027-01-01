@@ -98,7 +98,7 @@ fn call(fixture: &Fixture, capability: &str, flags: &[&str], stdin: &str) -> (bo
         },
         terminal: false,
         shows_person: false,
-        built_in: board_plugins::BUILT_IN,
+        built_in: board_ops::BUILT_IN,
     };
     let arguments = std::iter::once(BINARY_NAME)
         .chain(arguments)

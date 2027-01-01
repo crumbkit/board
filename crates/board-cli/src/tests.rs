@@ -2634,7 +2634,7 @@ fn board_built_in(directory: &Path, arguments: &[&str]) -> Output {
             path: Some("/usr/bin:/bin".into()),
             ..board_plugin::Environment::default()
         },
-        built_in: board_plugins::BUILT_IN,
+        built_in: board_ops::BUILT_IN,
         ..context_in(directory)
     };
     let arguments = std::iter::once(BINARY_NAME)
@@ -2697,7 +2697,7 @@ pub(crate) fn built_in(
         environment,
         arguments,
         b"",
-        board_plugins::BUILT_IN,
+        board_ops::BUILT_IN,
     )
 }
 

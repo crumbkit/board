@@ -478,7 +478,7 @@ fn under_discovers_records_in_a_plain_non_board_mount_with_root_schema_fallback(
         ]
     );
 
-    let parsed = board_search::parse("frontmatter").unwrap();
+    let parsed = crate::search::parse("frontmatter").unwrap();
     let statement = crate::search::compile(&parsed, None).unwrap();
     let found = board
         .search(&statement, crate::MAX_LIMIT, None, None)
