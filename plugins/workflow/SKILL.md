@@ -49,4 +49,5 @@ that are not moving, each with its cause; fix or raise each one.
 `withdraw`, `release` and `reopen-approval` record the owner taking an
 approval back, letting a change go, or undoing a record. When someone the
 workflow's releasers do not list withdraws, releases or reverses an
-approval, the change is stalled as `release_unlisted`.
+approval, the change is stalled as `release_unlisted` until it is done or
+dropped. A done or dropped change is never listed as approved.
