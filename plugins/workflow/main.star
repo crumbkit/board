@@ -538,9 +538,25 @@ def _resolve_for_targets(targets, stored, by_path):
                 return _resolved(wf, "repo", None)
     return None
 
+def _board_rel(wf):
+    """`wf["path"]` relative to the board holding it (always starting with `/`)."""
+    board_root = wf.get("board") or "/"
+    path = wf["path"]
+    if board_root != "/" and path.startswith(board_root + "/"):
+        return path[len(board_root):]
+    return path
+
 def _resolve(for_path):
     tiers = _resolve_tiers(for_path)
-    stored = sorted([each for each in board.records(type = WORKFLOW) if not _refused(each)], key = lambda r: r["path"])
+    # Ignore eval fixtures/evidence stored under /evals/, and prefer canonical
+    # /workflows/ records ahead of stray workflow records elsewhere in a board.
+    stored = sorted(
+        [
+            each for each in board.records(type = WORKFLOW)
+            if not _refused(each) and not _board_rel(each).startswith("/evals/")
+        ],
+        key = lambda r: (0 if _board_rel(r).startswith("/workflows/") else 1, r["path"]),
+    )
     by_path = {each["path"]: each for each in stored}
     for targets in tiers:
         found = _resolve_for_targets(targets, stored, by_path)

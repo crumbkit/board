@@ -28,8 +28,8 @@ pub(super) fn pair<'v>(eval: &Evaluator<'v, '_, '_>, answer: Result<Json, Refusa
 #[starlark_module]
 pub(super) fn builtins(builder: &mut GlobalsBuilder) {
     /// Where `path` resolves through any link or mount: `{display, path,
-    /// repository, mounts, exists}`, or None when nothing is there; with
-    /// `missing = True`, where a file written there would be (with
+    /// repository, commit, mounts, exists}`, or None when nothing is there;
+    /// with `missing = True`, where a file written there would be (with
     /// `exists = False`) or a folder / oversized file's location. Returns
     /// `(location, None)` or `(None, error)`.
     fn locate<'v>(

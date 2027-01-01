@@ -19,10 +19,15 @@ const SESSION_VARIABLES: [&str; 2] = ["BOARD_SESSION", "CLAUDE_CODE_HOST_SESSION
 pub(crate) const BARE_SESSION_VARIABLE: &str = "CLAUDE_CODE_SESSION_ID";
 
 fn located_value(display: &LogicalPath, path: &str, location: &Location, exists: bool) -> Value {
+    let commit = match location.board.source {
+        board_model::Source::Commit(oid) => Some(oid.to_string()),
+        board_model::Source::WorkingTree => None,
+    };
     json!({
         "display": display.to_string(),
         "path": path,
         "repository": location.board.repository.to_string_lossy(),
+        "commit": commit,
         "mounts": location.pointers.len(),
         "exists": exists,
     })
