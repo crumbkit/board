@@ -325,12 +325,13 @@ jobs:
       # crash reporter, apport, outside the scope below, and a wave of them
       # would use up a runner's memory within minutes, as measured on one
       # shard. Stopping apport.service sets the core pattern back to a plain
-      # file, and the core limit of 0 then writes nothing. The kernel ignores
-      # that limit for a pattern that pipes to a program, so such a pattern
-      # fails the job.
+      # file, and the core limit of 0 then writes nothing. A runner image
+      # without the unit has nothing to stop, so the step stops it only when
+      # it exists. The kernel ignores the core limit for a pattern that pipes
+      # to a program, so such a pattern fails the job either way.
       - if: steps.diff.outputs.changed == 'true'
         run: |
-          sudo systemctl stop apport.service
+          if systemctl cat apport.service > /dev/null 2>&1; then sudo systemctl stop apport.service; fi
           pattern=$(cat /proc/sys/kernel/core_pattern)
           echo "core pattern: $pattern"
           case $pattern in
@@ -470,7 +471,7 @@ jobs:
       # crash reporter outside the scope, as in mutants-crate, so this pass
       # stops it the same way.
       - run: |
-          sudo systemctl stop apport.service
+          if systemctl cat apport.service > /dev/null 2>&1; then sudo systemctl stop apport.service; fi
           pattern=$(cat /proc/sys/kernel/core_pattern)
           echo "core pattern: $pattern"
           case $pattern in

@@ -54,6 +54,13 @@ fn both_passes_stop_the_crash_reporter_and_refuse_a_piped_core_pattern() {
     for name in PASSES {
         let lines = job_lines(name);
         let stop = position(&lines, name, "sudo systemctl stop apport.service");
+        // A runner image may have no apport unit, and stopping a unit that
+        // is not loaded fails the step.
+        assert_eq!(
+            lines[stop].trim(),
+            "if systemctl cat apport.service > /dev/null 2>&1; then sudo systemctl stop apport.service; fi",
+            "{name} stops apport.service even when the image has no such unit"
+        );
         let read = position(&lines, name, "/proc/sys/kernel/core_pattern");
         let refuse = position(&lines, name, r#""|"*)"#);
         assert!(
