@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.0 (2027-01-01)
+
+### Breaking
+
+- Seven old record types that no board uses are removed (#817):
+  `rules/report/v1`, `rules/report/v2`, `controls/control/v1`,
+  `controls/source/v1`, `changes/change/v1`, `github/pull/v1` and
+  `github/issue/v1`. The types still in use stay the same.
+
+### Other changes
+
+- The local search index moves to version 47 (#816), so the first command on
+  each board rebuilds it once.
+- When `git fsmonitor--daemon` is running, repeat reads skip walking the
+  working tree (#816). On a 78,000-file board five common reads take
+  56–101 ms, 4.3× to 7.4× faster than 0.7.0. Without the daemon, Board reads
+  as before.
+- `board runs record` and `board evals new` each write a valid run or eval
+  record in one command (#815).
+- Done and dropped changes no longer count as stalled approvals (#818).
+
 ## 0.8.0 (2027-01-01)
 
 ### Breaking
