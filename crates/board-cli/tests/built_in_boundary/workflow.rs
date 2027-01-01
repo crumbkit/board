@@ -1804,7 +1804,12 @@ fn workflow_resolve_ignores_eval_fixtures_and_prefers_workflows_dir() {
             ("skills/real/SKILL.md", "# Mounted Real\n".to_owned()),
             (
                 "evals/trial/evidence/old.json",
-                r#"{"$type": "workflow/workflow/v1", "title": "Mounted Eval Fixture", "default": true, "skill": "/skills/eval/SKILL.md"}"#
+                r#"{"$type": "workflow/workflow/v1", "title": "Mounted Eval Fixture", "applies_to": ["/"], "skill": "/skills/eval/SKILL.md"}"#
+                    .to_owned(),
+            ),
+            (
+                "custom/a-stray.json",
+                r#"{"$type": "workflow/workflow/v1", "title": "Mounted Stray", "default": true, "skill": "/skills/eval/SKILL.md"}"#
                     .to_owned(),
             ),
             (
@@ -1814,10 +1819,10 @@ fn workflow_resolve_ignores_eval_fixtures_and_prefers_workflows_dir() {
             ),
         ],
     );
+    mount(&board, "repos/foo.json", &repo, repo_commit);
     board
         .write("skills/real/SKILL.md", "# Real\n")
         .write("skills/eval/SKILL.md", "# Eval\n")
-        .write("repos/foo.json", &mount(&repo, repo_commit))
         .write(
             "evals/my-eval/evidence/default.json",
             r#"{"$type": "workflow/workflow/v1", "title": "Eval Default Fixture", "default": true, "skill": "/skills/eval/SKILL.md"}"#,
@@ -1843,8 +1848,8 @@ fn workflow_resolve_ignores_eval_fixtures_and_prefers_workflows_dir() {
     assert_eq!(resolved["source_layer"], "default");
 
     // Mounted repo: both personal /evals/.../scoped.json (applies_to /repos/foo)
-    // and mounted /repos/foo/evals/.../old.json are ignored, resolving the
-    // mounted repo's canonical /repos/foo/workflows/repo-default.
+    // and mounted /repos/foo/evals/.../old.json (applies_to /) are ignored, and
+    // canonical /repos/foo/workflows/repo-default beats mounted /custom/a-stray.
     let mounted = board.call("workflow.resolve", &["--for", "/repos/foo"]);
     assert_eq!(mounted["workflow"], "/repos/foo/workflows/repo-default");
     assert_eq!(mounted["source_layer"], "repo");
