@@ -18,7 +18,7 @@ const ANY: &str = r#"{"type": "object"}"#;
 /// Board's copy of the case file it shares with Flare.
 const CASES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../board-search/cases/search-cases.json"
+    "/../board-ops/tests/cases/search-cases.json"
 ));
 
 /// When every record of [`fixture`] was last modified, so results of equal

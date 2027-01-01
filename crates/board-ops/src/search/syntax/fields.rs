@@ -5,9 +5,9 @@
 
 use serde::Serialize;
 
-use crate::error::{ErrorCode, QueryError, message};
-use crate::parse::parse;
-use crate::query::{Field, Part, Query, Term, Value, needs_quotes};
+use super::error::{ErrorCode, QueryError, message};
+use super::parse::parse;
+use super::query::{Field, Part, Query, Term, Value, needs_quotes};
 
 /// What a field's values are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

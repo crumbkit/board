@@ -3,12 +3,12 @@
 //! canonical text of each case parses back to the same parts.
 #![cfg(test)]
 
-use board_search::{Part, QueryError, Span, parse};
+use board_ops::search::syntax::{Part, QueryError, Span, parse};
 use serde::Deserialize;
 use serde_json::Value;
 
-/// Board's copy of Flare's case file, which tests/pin.rs pins.
-const CASES: &str = include_str!("../cases/search-cases.json");
+/// Board's copy of Flare's case file, which `tests/search_pin.rs` pins.
+const CASES: &str = include_str!("cases/search-cases.json");
 
 #[derive(Debug, Deserialize)]
 struct File {

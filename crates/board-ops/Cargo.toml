@@ -7,12 +7,31 @@ publish.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+artifacts = []
+ask = []
+autosync = []
+boundary = []
+evals = []
+handoff = []
+journeys = []
+lead = []
+lint = []
+loops = []
+plans = []
+projects = []
+prompts = []
+review = []
+rules = []
+runs = []
+tasks = []
+workflow = []
+
 [dependencies]
 board-index.workspace = true
 board-model.workspace = true
 board-plugin.workspace = true
 board-plugin-runtime.workspace = true
-board-search.workspace = true
 board-tree.workspace = true
 board-types.workspace = true
 board-validate.workspace = true
@@ -24,11 +43,18 @@ getrandom.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# strsim ranks the filter a misspelt one is nearest to.
+strsim.workspace = true
 thiserror.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 board-scenario.workspace = true
 proptest.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -153,7 +153,7 @@ fn raced(
     flags: &[&str],
     between: Option<Box<dyn FnOnce()>>,
 ) -> Value {
-    let plugins: Vec<&'static dyn Plugin> = (board_plugins::BUILT_IN.0.iter())
+    let plugins: Vec<&'static dyn Plugin> = (board_ops::BUILT_IN.0.iter())
         .map(|built| {
             if built.manifest().name.as_str() == "plans" {
                 let racing: &'static Racing = Box::leak(Box::new(Racing(*built)));

@@ -1,7 +1,7 @@
 //! [`QueryError`]: one error in a search's text, with its code, span and
 //! the sentence that says how to fix it.
 
-use crate::query::{Field, Span};
+use super::query::{Field, Span};
 use serde::{Deserialize, Serialize};
 
 /// What is wrong with one span of a search's text.
@@ -19,7 +19,7 @@ pub enum ErrorCode {
     EmptyPhrase,
     /// A minus with nothing after it.
     NothingToExclude,
-    /// More than [`MAX_CHARS`](crate::MAX_CHARS) characters.
+    /// More than [`MAX_CHARS`](super::MAX_CHARS) characters.
     TooLong,
     /// A `from:` value that names nobody, such as `me` on a board whose
     /// configuration names no owner.
@@ -134,7 +134,7 @@ pub(crate) fn message(code: ErrorCode, span: Span, field: Option<Field>, name: &
         }
         (ErrorCode::TooLong, _) => format!(
             "A search holds at most {} characters; remove the text from here on.",
-            crate::MAX_CHARS
+            super::MAX_CHARS
         ),
         (ErrorCode::RelativePath, _) => format!(
             "path:{name} needs a board path that starts with /, such as path:/tasks."

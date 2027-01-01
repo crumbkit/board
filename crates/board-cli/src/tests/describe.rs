@@ -390,7 +390,7 @@ fn commands_list_marks_schemas_show_as_crumbkit_s_command() {
 
 #[test]
 fn each_built_in_plugin_ships_a_schema_for_each_type_its_manifest_lists() {
-    for plugin in board_plugins::BUILT_IN.0 {
+    for plugin in board_ops::BUILT_IN.0 {
         let manifest = plugin.manifest();
         let shipped: BTreeSet<_> = (plugin.schemas().into_iter())
             .map(|(name, _)| name)
@@ -578,7 +578,7 @@ fn enabling(plugins: &str) -> (Scenario, board_ops::BuiltIn) {
     let config = format!(r#"{{"$type": "board/config/v1", "plugins": [{plugins}]}}"#);
     board.write(".board/board.json", Item::File(&config));
     let hintless = super::plugins::TASKS.replace(r#""tasks""#, r#""hintless""#);
-    let mut all: Vec<&'static dyn board_ops::Plugin> = board_plugins::BUILT_IN.0.to_vec();
+    let mut all: Vec<&'static dyn board_ops::Plugin> = board_ops::BUILT_IN.0.to_vec();
     all.push(stub_plugin(CHORES, &[], |_, _, _| Ok(json!({"count": 2}))));
     all.push(stub_plugin(&hintless, &[], |_, _, _| {
         Ok(json!({"count": 2}))

@@ -938,7 +938,7 @@ fn plugin_list_outside_any_board_lists_the_plugins_of_a_fresh_board_with_none_en
     };
     let listed = rows(outside.path());
     assert_eq!(listed, rows(fresh.workdir()));
-    let names: Vec<String> = (board_plugins::BUILT_IN.0.iter())
+    let names: Vec<String> = (board_ops::BUILT_IN.0.iter())
         .map(|plugin| plugin.manifest().name.to_string())
         .collect();
     let listed = listed.as_array().unwrap();

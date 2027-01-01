@@ -13,8 +13,8 @@
 //! because the syntax has no escape. A word or a plain value may hold a
 //! quote after its first character.
 
-use crate::error::{ErrorCode, QueryError, message};
-use crate::query::{Field, Part, Query, Span, Term, Value};
+use super::error::{ErrorCode, QueryError, message};
+use super::query::{Field, Part, Query, Span, Term, Value};
 
 /// The most characters a search holds, counted in Unicode scalar values.
 pub const MAX_CHARS: usize = 1000;

@@ -98,7 +98,7 @@ fn plugins() -> BuiltIn {
         ],
         code: Some(&RACER_CODE),
     }));
-    let tasks = (board_plugins::BUILT_IN.0.iter())
+    let tasks = (board_ops::BUILT_IN.0.iter())
         .find(|plugin| plugin.manifest().name.as_str() == "tasks")
         .copied()
         .unwrap();

@@ -342,7 +342,7 @@ impl Tasks {
             },
             terminal: false,
             shows_person: false,
-            built_in: board_plugins::BUILT_IN,
+            built_in: board_ops::BUILT_IN,
         };
         let mut ran = Ran::default();
         run(

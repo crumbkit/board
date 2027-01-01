@@ -202,7 +202,7 @@ fn user_global_plugin_via_xdg_and_board_plugins_dir_with_flags_programs_and_over
     // Enable user-global `lint` (overriding built-in `lint`).
     let enable = run_cli(
         scenario.workdir(),
-        board_plugins::BUILT_IN,
+        board_ops::BUILT_IN,
         xdg_env.clone(),
         &["plugin", "enable", "lint", "--json"],
     );
@@ -216,7 +216,7 @@ fn user_global_plugin_via_xdg_and_board_plugins_dir_with_flags_programs_and_over
     // Call via alias with grafted CLI flag `--who alice`!
     let called = json_out(&run_cli(
         scenario.workdir(),
-        board_plugins::BUILT_IN,
+        board_ops::BUILT_IN,
         xdg_env.clone(),
         &["lint", "ping", "--who", "alice", "--json"],
     ));
@@ -235,7 +235,7 @@ fn user_global_plugin_via_xdg_and_board_plugins_dir_with_flags_programs_and_over
     };
     let refused = run_cli(
         scenario.workdir(),
-        board_plugins::BUILT_IN,
+        board_ops::BUILT_IN,
         disabled_env,
         &["lint", "ping", "--json"],
     );
@@ -256,7 +256,7 @@ fn user_global_plugin_via_xdg_and_board_plugins_dir_with_flags_programs_and_over
     write_file(&bl.join("main.star"), "def ping(input):\n    return {}\n");
     let refused = run_cli(
         scenario.workdir(),
-        board_plugins::BUILT_IN,
+        board_ops::BUILT_IN,
         xdg_env,
         &["lint", "ping", "--json"],
     );

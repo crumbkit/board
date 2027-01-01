@@ -6,6 +6,7 @@ pub mod agent;
 mod alias;
 mod attachment;
 mod board;
+mod built_in;
 mod call;
 mod check;
 mod checkout;
@@ -29,7 +30,7 @@ mod read;
 mod refresh;
 mod refs;
 pub mod repo;
-mod search;
+pub mod search;
 mod snapshot;
 pub mod starlark;
 mod sync;
@@ -47,6 +48,7 @@ pub use crate::attachment::{FetchError, MAX_INLINE_BYTES};
 pub use crate::board::{
     Backend, Board, Config, Named as RefusedCode, OpenError, Refuse, StartedIn, Store,
 };
+pub use crate::built_in::BUILT_IN;
 pub use crate::check::{CheckError, CheckReport, Checked, Detail};
 pub use crate::check::{Finding, MAX_FINDINGS};
 pub use crate::checkout::Refused as CheckoutRefused;

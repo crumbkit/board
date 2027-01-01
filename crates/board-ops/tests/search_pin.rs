@@ -1,5 +1,5 @@
 //! Plan test: Board's copy of Flare's case file is the file at the Flare
-//! commit `cases/pin.json` names, byte for byte, so the two parsers cannot
+//! commit `tests/cases/pin.json` names, byte for byte, so the two parsers cannot
 //! drift apart without a test failing.
 #![cfg(test)]
 
@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-const CASES: &[u8] = include_bytes!("../cases/search-cases.json");
-const PIN: &str = include_str!("../cases/pin.json");
+const CASES: &[u8] = include_bytes!("cases/search-cases.json");
+const PIN: &str = include_str!("cases/pin.json");
 
 #[derive(Debug, Deserialize)]
 struct Pin {

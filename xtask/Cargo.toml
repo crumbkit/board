@@ -9,9 +9,8 @@ rust-version.workspace = true
 
 [dependencies]
 board-model.workspace = true
-board-ops.workspace = true
+board-ops = { workspace = true, features = ["plans", "rules", "runs", "tasks", "workflow"] }
 board-plugin.workspace = true
-board-plugins = { workspace = true, features = ["plans", "rules", "runs", "tasks", "workflow"] }
 board-tree.workspace = true
 jiff.workspace = true
 serde_json.workspace = true

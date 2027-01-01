@@ -12,10 +12,10 @@ use serde_json::Value;
 #[path = "../build/skills.rs"]
 mod skills;
 
-/// The sample shipped folder board-plugins' tests embed.
+/// The sample shipped folder board-ops' tests embed.
 const FOLDERS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../board-plugins/tests/fixtures/plugins"
+    "/../board-ops/tests/fixtures/plugins"
 );
 
 #[test]

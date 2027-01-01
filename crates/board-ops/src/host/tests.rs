@@ -355,7 +355,7 @@ const CASES: [(&str, Case, Case); 15] = [
 ];
 
 /// `board::plugin::bad_manifest` from a built-in plugin is the one exception:
-/// Board leaves its schemas unchecked at a call, since board-plugins' tests
+/// Board leaves its schemas unchecked at a call, since board-ops' tests
 /// compile every one, so that call runs.
 #[test]
 fn every_refusal_without_a_process_has_the_expected_code() {
@@ -366,7 +366,7 @@ fn every_refusal_without_a_process_has_the_expected_code() {
             "board::plugin::schema_differs",
         ];
         // Board's tests check that a built-in plugin ships a schema
-        // for each type (`tests/built_in.rs` of board-plugins), so Board
+        // for each type (`tests/built_in.rs` of board-ops), so Board
         // reads a built-in one without checking, and its call runs.
         let unchecked = code == "board::plugin::bad_manifest";
         if refreshed.contains(&code) || unchecked {

@@ -5,7 +5,7 @@
 //! and never checks one, so this test is the check.
 #![cfg(test)]
 
-use board_plugins::BUILT_IN;
+use board_ops::BUILT_IN;
 use board_validate::Schema;
 
 #[test]

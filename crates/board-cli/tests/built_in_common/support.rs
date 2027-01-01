@@ -394,7 +394,7 @@ pub(crate) fn ran_in(
     arguments: &[&str],
     stdin: &[u8],
 ) -> (Output, Ran) {
-    let built_in = board_plugins::BUILT_IN;
+    let built_in = board_ops::BUILT_IN;
     ran_in_built(
         directory,
         data,
@@ -457,7 +457,7 @@ fn enable_direct(board: &Scenario, plugins: &[&str]) {
     let mut enabled: Vec<board_model::PluginName> = Vec::new();
     for plugin in plugins {
         let name: board_model::PluginName = plugin.parse().unwrap();
-        let built = (board_plugins::BUILT_IN.0.iter())
+        let built = (board_ops::BUILT_IN.0.iter())
             .find(|built| {
                 let manifest = built.manifest();
                 manifest.name == name || manifest.former_names.contains(&name)
@@ -788,7 +788,7 @@ pub(crate) fn unstamped(text: &str) -> String {
 
 /// The schemas the built-in `plugin` ships, by their path in a board.
 pub(crate) fn shipped(plugin: &str) -> Vec<(String, String)> {
-    let plugin = (board_plugins::BUILT_IN.0.iter())
+    let plugin = (board_ops::BUILT_IN.0.iter())
         .find(|built| built.manifest().name.as_str() == plugin)
         .unwrap();
     (plugin.schemas().into_iter())
@@ -899,7 +899,7 @@ impl Personal {
             },
             terminal: false,
             shows_person: false,
-            built_in: board_plugins::BUILT_IN,
+            built_in: board_ops::BUILT_IN,
         };
         adjust(&mut context);
         let arguments = std::iter::once(BINARY_NAME)

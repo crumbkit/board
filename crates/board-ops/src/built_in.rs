@@ -3,7 +3,7 @@
 //! `plugins/<name>/`, which build.rs embeds (docs/plugins/starlark.md,
 //! Shipped folders).
 
-use board_ops::BuiltIn;
+use crate::BuiltIn;
 
 /// `BUILT_IN` with each shipped folder the build script passes in.
 macro_rules! built_in {

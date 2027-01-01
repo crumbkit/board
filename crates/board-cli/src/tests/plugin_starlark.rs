@@ -2,7 +2,7 @@
 //! `sweep` that ships its code: `board plugin list`, `copy`, `check` and
 //! `run`, the shipped code run through `board call`, each reach refusal
 //! beside its admitted twin, and the trailer on each commit a plugin's code
-//! causes. Beside it, the shipped folders `sample`, board-plugins' test
+//! causes. Beside it, the shipped folders `sample`, board-ops' test
 //! fixture, and `runner`, which run declared programs through `board.run`.
 
 use board_model::{CapabilityName, RecordType};
@@ -165,11 +165,11 @@ impl Plugin for Sweep {
     }
 }
 
-/// board-plugins' sample folder, as its build script embeds it.
+/// board-ops' sample folder, as its build script embeds it.
 macro_rules! sample_file {
     ($file:literal) => {
         include_str!(concat!(
-            "../../../board-plugins/tests/fixtures/plugins/sample/",
+            "../../../board-ops/tests/fixtures/plugins/sample/",
             $file
         ))
     };

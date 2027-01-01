@@ -13,8 +13,8 @@
 //! so nothing runs for it. Spans count Unicode scalar values from 0, with
 //! an exclusive end, so a parser in another language counts them alike.
 //!
-//! The syntax is Flare's. `cases/search-cases.json` is a copy of Flare's
-//! shared case file, pinned in `cases/pin.json` to the Flare commit it came
+//! The syntax is Flare's. `tests/cases/search-cases.json` is a copy of Flare's
+//! shared case file, pinned in `tests/cases/pin.json` to the Flare commit it came
 //! from, and this parser passes every case in it. [`fields`] holds Board's
 //! own filter list and the short type names `type:` takes, which Flare
 //! does not share. The `path:` filter, the `relative_path` code and the

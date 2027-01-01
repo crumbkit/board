@@ -5,9 +5,9 @@ use std::fmt::Write as _;
 
 use board_model::command::word;
 use board_model::{Code, Next, Refusal, RefusalCode};
+use board_ops::search::fields::{self, FIELDS, Reading, TYPES};
+use board_ops::search::{Query, QueryError, parse};
 use board_ops::{Board, Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, compile};
-use board_search::fields::{self, FIELDS, Reading, TYPES};
-use board_search::{Query, QueryError, parse};
 use crumbkit::Document;
 use serde_json::{Value, json};
 

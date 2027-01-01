@@ -1,7 +1,7 @@
+use super::super::error::ErrorCode;
+use super::super::parse::parse;
+use super::super::query::{Field, Span};
 use super::{FIELDS, Reading, TYPES, check, read, short_type};
-use crate::error::ErrorCode;
-use crate::parse::parse;
-use crate::query::{Field, Span};
 
 #[test]
 fn each_short_type_but_doc_names_a_prefix_that_ends_at_a_version_segment() {
@@ -121,7 +121,7 @@ fn a_type_searched_as_a_word_prints_text_that_parses_back_to_the_same_query() {
     ] {
         let (query, _) = read(&parse(text).unwrap());
         assert_eq!(query.to_string(), canonical, "{text}");
-        let terms = |query: &crate::query::Query| -> Vec<_> {
+        let terms = |query: &super::super::query::Query| -> Vec<_> {
             (query.parts().iter())
                 .map(|part| (part.term.clone(), part.negated))
                 .collect()

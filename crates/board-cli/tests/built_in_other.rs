@@ -30,7 +30,7 @@ mod tests {
         /// in.
         #[test]
         fn no_build_has_the_removed_plugins_and_one_still_shipped_is_built_in() {
-            let names: Vec<String> = (board_plugins::BUILT_IN.0.iter())
+            let names: Vec<String> = (board_ops::BUILT_IN.0.iter())
                 .map(|plugin| plugin.manifest().name.as_str().to_owned())
                 .collect();
             for removed in ["map", "service-map", "places", "schedules", "foreign"] {
@@ -52,7 +52,7 @@ mod tests {
         /// reaches beyond the boards and the checkout.
         #[test]
         fn every_built_in_capability_states_all_four_effect_hints() {
-            let unstated: Vec<String> = (board_plugins::BUILT_IN.0.iter())
+            let unstated: Vec<String> = (board_ops::BUILT_IN.0.iter())
                 .map(|plugin| plugin.manifest())
                 .flat_map(|manifest| {
                     (manifest.capabilities.into_iter())
@@ -480,7 +480,7 @@ mod tests {
                 environment: board_plugin::Environment::default(),
                 terminal: false,
                 shows_person: false,
-                built_in: board_plugins::BUILT_IN,
+                built_in: board_ops::BUILT_IN,
             };
             let arguments = std::iter::once(BINARY_NAME)
                 .chain(arguments.iter().copied())

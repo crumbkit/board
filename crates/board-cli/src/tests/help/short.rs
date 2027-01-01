@@ -88,7 +88,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 fn long_help_of_every_built_in_plugin_command_is_unchanged() {
     let mut hashes = String::new();
     let mut read = 0;
-    for plugin in board_plugins::BUILT_IN.0 {
+    for plugin in board_ops::BUILT_IN.0 {
         let manifest = plugin.manifest();
         for capability in &manifest.capabilities {
             let name = format!("{}.{}", manifest.name.as_str(), capability.name);

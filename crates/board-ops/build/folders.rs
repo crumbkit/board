@@ -42,7 +42,7 @@ pub(crate) fn generate(
         let Some(name) = name else { continue };
         if directory.join("plugin.json").is_file() && !features.contains(&name) {
             return Err(format!(
-                "plugins/{name} holds plugin.json, and board-plugins has no feature {name}; add `{name} = []` to its features"
+                "plugins/{name} holds plugin.json, and board-ops has no feature {name}; add `{name} = []` to its features"
             ));
         }
     }
@@ -54,7 +54,7 @@ pub(crate) fn generate(
         let manifest = directory.join("plugin.json");
         if !manifest.is_file() {
             return Err(format!(
-                "board-plugins has feature {name}, so plugins/{name}/plugin.json must exist"
+                "board-ops has feature {name}, so plugins/{name}/plugin.json must exist"
             ));
         }
         let folder = folder(name, &directory, &mut generated.watched)?;
@@ -146,7 +146,7 @@ fn folder(name: &str, directory: &Path, watched: &mut Vec<PathBuf>) -> Result<St
     }
     let code = code(name, (directory, &file), (&manifest, &types), watched)?;
     Ok(format!(
-        "&board_ops::Folder {{ manifest: {}, schemas: &[{}], code: {code} }}",
+        "&crate::Folder {{ manifest: {}, schemas: &[{}], code: {code} }}",
         included(&file)?,
         schemas.join(", "),
     ))
@@ -218,7 +218,7 @@ fn code(
                     included(module)?
                 ));
             }
-            let mut code = String::from("Some(&board_ops::Shipped {");
+            let mut code = String::from("Some(&crate::Shipped {");
             let _ = write!(
                 code,
                 " plugin: {name:?}, source: {}, modules: &[{}], summary: {summary:?}, capabilities: &{}, types: &{}, programs: &{} }})",

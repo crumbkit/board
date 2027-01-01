@@ -2,6 +2,11 @@
 //! prints one report (docs/architecture.md, Commands). Every operation is in
 //! `board-ops`.
 
+// `crates/board-cli/src/config.rs` is in `.github/owner-paths` and names
+// `board_plugins::BUILT_IN`; keep that extern-prelude name pointing at
+// `board_ops` so `board-plugins` stays dissolved without editing `config.rs`.
+extern crate board_ops as board_plugins;
+
 mod alias;
 mod asker;
 mod config;

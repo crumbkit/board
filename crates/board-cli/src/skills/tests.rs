@@ -523,7 +523,7 @@ fn plugins_must_each_be_known_and_name_at_least_one_and_one_with_no_skill_select
 /// built-in plugin's name or one of its former names.
 #[test]
 fn every_embedded_skills_plugin_is_built_in() {
-    let built_in: BTreeSet<String> = (board_plugins::BUILT_IN.0.iter())
+    let built_in: BTreeSet<String> = (board_ops::BUILT_IN.0.iter())
         .flat_map(|plugin| {
             let manifest = plugin.manifest();
             let former = manifest

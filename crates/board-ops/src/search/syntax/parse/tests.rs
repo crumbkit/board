@@ -1,6 +1,6 @@
+use super::super::error::ErrorCode;
+use super::super::query::{Field, Span, Term};
 use super::{MAX_CHARS, parse};
-use crate::error::ErrorCode;
-use crate::query::{Field, Span, Term};
 
 fn message(text: &str) -> String {
     let errors = parse(text).unwrap_err();
