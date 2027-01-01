@@ -260,7 +260,7 @@ pub(crate) fn record<'s>(
     record_at(classified, built_in, None, find)
 }
 
-/// [`record`], also admitting a valid board-local folder manifest when `local`
+/// Like `record`, also admitting a valid board-local folder manifest when `local`
 /// names its plugin folder (paired with `main.star`).
 pub(crate) fn record_at<'s>(
     classified: Classified,
