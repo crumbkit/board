@@ -1055,7 +1055,6 @@
                   ],
                   "enum": [
                     "no_activity",
-                    "dropped",
                     "simultaneous",
                     "plan_changed",
                     "release_unlisted",

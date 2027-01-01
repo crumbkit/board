@@ -105,10 +105,11 @@ only its target, so the approval before a release counts again. When the
 deciding record shares its `at` with another record that is not void, the
 change is stalled as `simultaneous` until a later record settles it.
 
-An approved change is `reached` when its step is at or past `through`, or is
-`done`. Otherwise it is `stalled` with a cause when it was dropped
-(`dropped`), its deciding records share a time (`simultaneous`), its plan's
-blob differs from `plan_blob` (`plan_changed`), or someone the policy's
+A change that is `done` or `dropped` is never listed, whatever its approval
+records say. An approved change is `reached` when its step is at or past
+`through`. Otherwise it is `stalled` with a cause when its deciding records
+share a time (`simultaneous`), its plan's blob differs from `plan_blob`
+(`plan_changed`), or someone the policy's
 `releasers` do not list ended its approval (`release_unlisted`). A record
 ends an approval when it is the deciding `withdraw` or `release`, or when it
 reverses an `approve` newer than the deciding record. Else it is `moving` when its

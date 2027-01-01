@@ -570,7 +570,6 @@ HOUR = 3600
 # What each cause of a stalled change means, for the backlog.
 CAUSES = {
     "no_activity": "nothing has happened on it within its workflow's window",
-    "dropped": "it was dropped while approved",
     "simultaneous": "two of its approval records share one time; record a later one to settle it",
     "plan_changed": "its plan changed after it was approved",
     "release_unlisted": "its approval was released, withdrawn or reversed by someone its workflow does not list as a releaser",
@@ -793,15 +792,15 @@ def _matches(pattern, actor):
     return all([actor.get(key) == value for key, value in pattern.items()])
 
 def _reached(step, through, names):
-    if step == "done":
-        return True
     if through == "done" or step not in names or through not in names:
         return False
     return names.index(step) >= names.index(through)
 
 def _judge(found, rows, workflow, now, held):
     """The approved change `found` with its approval records `rows` as
-    `approved` lists it, or None when it is not approved."""
+    `approved` lists it, or None when it is not approved or has ended."""
+    if found["body"]["step"] in FINISHED:
+        return None
     decider, approval, simultaneous, ender = _current(rows)
     if approval == None:
         return None
@@ -817,8 +816,6 @@ def _judge(found, rows, workflow, now, held):
         if releasers == None or any([_matches(each, ender["body"]["by"]) for each in releasers]):
             return None
         cause = "release_unlisted"
-    elif change["step"] == "dropped":
-        cause = "dropped"
     elif _reached(change["step"], body["through"], names):
         state = "reached"
     else:

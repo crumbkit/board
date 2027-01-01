@@ -181,13 +181,13 @@ fn an_approval_writes_its_record_and_the_change_is_moving_until_its_step_reaches
 }
 
 #[test]
-fn an_approval_through_done_is_reached_only_when_the_change_is_done() {
+fn an_approval_through_done_keeps_the_change_moving_until_it_is_done() {
     let board = approving();
     approve(&board, "done", "none", &[]);
     board.call("workflow.next", &["--change", CHANGE, "--to", "review"]);
     assert_eq!(state(&board).unwrap().0, "moving");
     board.call("workflow.next", &["--change", CHANGE, "--to", "done"]);
-    assert_eq!(state(&board).unwrap().0, "reached");
+    assert_eq!(state(&board), None);
 }
 
 #[test]
@@ -441,18 +441,35 @@ fn an_approved_change_whose_plan_changed_is_stalled_and_its_unchanged_twin_is_no
 }
 
 #[test]
-fn an_approved_change_that_is_dropped_is_stalled_and_one_that_is_done_is_reached() {
+fn an_approved_change_is_listed_until_it_is_dropped_or_done() {
     let board = approving();
     approve(&board, "review", "none", &[]);
+    assert_eq!(state(&board).unwrap().0, "moving");
     board.call("workflow.next", &["--change", CHANGE, "--to", "dropped"]);
+    assert_eq!(state(&board), None);
+    let mut record = change(&board, "fix-the-sync");
+    record["step"] = json!("done");
+    board.write("changes/fix-the-sync.json", &record.to_string());
+    assert_eq!(state(&board), None);
+}
+
+#[test]
+fn a_release_by_someone_the_policy_does_not_list_stops_counting_once_the_change_is_done() {
+    let board = approving();
+    let approved = path(&approve(&board, "review", "none", &[]));
+    record_kind(&board, "release", &approved, &["--person", "bo"]);
     assert_eq!(
         state(&board),
-        Some(("stalled".to_owned(), json!("dropped")))
+        Some(("stalled".to_owned(), json!("release_unlisted")))
     );
     let mut record = change(&board, "fix-the-sync");
     record["step"] = json!("done");
     board.write("changes/fix-the-sync.json", &record.to_string());
-    assert_eq!(state(&board).unwrap().0, "reached");
+    assert_eq!(state(&board), None);
+    assert_eq!(
+        board.call("workflow.approved", &["--stalled"])["stalled"],
+        0
+    );
 }
 
 #[test]
