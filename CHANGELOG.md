@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.9.0 (2027-01-01)
+
+### Breaking
+
+- Seven zero-record legacy schemas are removed (#817): `rules/report/v1`,
+  `rules/report/v2`, `controls/control/v1`, `controls/source/v1`,
+  `changes/change/v1`, `github/pull/v1`, and `github/issue/v1`, along with
+  their `.board/types/` copies and dangling `x-board-type` entries in active
+  schemas. Active schemas (`rules/report/v3`, `rules/rule/v1` and `v2`,
+  `changes/change/v2`, `github/pull/v2`, `github/issue/v2`) stay unchanged.
+
+### Other changes
+
+- `INDEX_VERSION` bumps from `46` to `47` (#816); the first command on each
+  board rebuilds the local SQLite index once.
+- Optional `git fsmonitor--daemon` zero-walk warm-read fast path (#816): on
+  Unix repositories running `git fsmonitor--daemon`, unchanged warm reads skip
+  the working-tree walk, `.git/index` parse, and `worktree_key` hash, and use
+  negative mount probe caching, a partial `decided_pointer` index, and
+  kept-row `board ls` reads (56–101 ms on a 78k-file live board, 3.0×–7.4×
+  faster than `0.7.0`, falling back transparently when the daemon is absent).
+- Single-command `board runs record` and `board evals new` (#815):
+  `runs.record` writes a schema-valid `runs/run/v1` (auto-creating a missing
+  `runs/suite/v1` by default, translating mounted-board suite refs, and
+  callable from other Starlark plugins via `board.call("runs.record", ...)`);
+  `evals.new` creates a schema-valid `evals/eval/v1` with an explicit or
+  auto-slugified path.
+- Done and dropped changes no longer count as stalled approvals (#818).
+
 ## 0.8.0 (2027-01-01)
 
 ### Breaking
