@@ -1,10 +1,10 @@
 //! The slow lane's two mutants passes, the `mutants-crate` and
 //! `mutants-workspace` jobs, run cargo-mutants inside a systemd scope with a
 //! memory limit and no swap, so a mutant that allocates without end fails
-//! alone and leaves the runner alive. They stop Ubuntu's crash reporter
-//! first, because each test that aborts on purpose otherwise starts an
-//! `apport` process outside the scope, and a wave of them would use up a
-//! runner's memory within minutes. `bin/mutants-memory summary` turns the
+//! alone and leaves the runner alive. They set the kernel's core pattern to
+//! a plain file first, because each test that aborts on purpose otherwise
+//! starts a crash handler outside the scope, and a wave of them would use up
+//! a runner's memory within minutes. `bin/mutants-memory summary` turns the
 //! scope's samples into one memory line per mutant, and `bin/mutants-kills`
 //! then reads each mutant's log and that line: a build the kernel killed
 //! fails the shard, and a test run killed without an out-of-memory kill is a
@@ -53,13 +53,12 @@ fn position(lines: &[String], name: &str, text: &str) -> usize {
 fn both_passes_stop_the_crash_reporter_and_refuse_a_piped_core_pattern() {
     for name in PASSES {
         let lines = job_lines(name);
-        let stop = position(&lines, name, "sudo systemctl stop apport.service");
-        // A runner image may have no apport unit, and stopping a unit that
-        // is not loaded fails the step.
+        // The runners pipe every crash to systemd-coredump, outside the
+        // scope, so the job sets the core pattern to a plain file.
+        let stop = position(&lines, name, "sudo sysctl -w kernel.core_pattern=core");
         assert_eq!(
             lines[stop].trim(),
-            "if systemctl cat apport.service > /dev/null 2>&1; then sudo systemctl stop apport.service; fi",
-            "{name} stops apport.service even when the image has no such unit"
+            "sudo sysctl -w kernel.core_pattern=core"
         );
         let read = position(&lines, name, "/proc/sys/kernel/core_pattern");
         let refuse = position(&lines, name, r#""|"*)"#);
