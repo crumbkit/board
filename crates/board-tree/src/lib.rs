@@ -31,7 +31,8 @@ pub use crate::mounts::{
 };
 pub use crate::repositories::{Checkout, Repositories, WriteGate};
 pub use crate::resolve::{
-    Ancestor, InCommit, MAX_HOPS, MAX_NEAREST_LISTED, ResolveError, Resolver, Seen,
+    Ancestor, Commit, InCommit, MAX_HOPS, MAX_NEAREST_LISTED, ResolveError, Resolver, Seen,
+    TreeResolver, Worktree,
 };
 pub use crate::symlink::Refused;
 pub use crate::through::{Inside, Through};

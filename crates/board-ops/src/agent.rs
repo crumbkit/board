@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 use std::time::Duration;
 
-use board_plugin::child::{Exited, ProcessError};
+use board_plugin::process::{Exited, ProcessError};
 use serde_json::Value;
 
 use crate::host::{Host, PluginError, Run};

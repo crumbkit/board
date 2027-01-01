@@ -105,12 +105,11 @@ mod tests {
                 ("b", "/projects/b/questions/q"),
             ] {
                 let arguments = ["--json", "call", "plans.open", "--context", path];
-                let (output, ran) = built_in(&projects, None, &arguments);
+                let (output, _) = built_in(&projects, None, &arguments);
                 assert_eq!(output.code, 0, "{}", text(&output.stdout));
                 let questions = &json(&output)["data"]["output"]["questions"];
                 assert_eq!(questions.as_array().unwrap().len(), 1, "{questions}");
                 assert_eq!(questions[0]["path"], expected);
-                assert_eq!(ran.trace.work.get("started"), Some(&0));
             }
         }
 
@@ -218,9 +217,8 @@ mod tests {
             let board = evals();
             let cache = tempfile::tempdir().unwrap();
             let answer = |cache: Option<&Path>, arguments: &[&str]| {
-                let (output, ran) = cached(board.workdir(), None, cache, arguments);
+                let (output, _) = cached(board.workdir(), None, cache, arguments);
                 assert_eq!(output.code, 0, "{}", text(&output.stdout));
-                assert_eq!(ran.trace.work.get("started"), Some(&0));
                 json(&output)["data"]["output"].clone()
             };
             let calls: [&[&str]; 2] = [
@@ -289,10 +287,9 @@ mod tests {
                     "/docs/a.md",
                 ];
                 let environment = running_board(environment(PATH, &[]), home.path());
-                let (output, ran) =
+                let (output, _) =
                     ran_in(board.workdir(), None, cache, environment, &arguments, b"");
                 assert_eq!(output.code, 0, "{}", text(&output.stdout));
-                assert_eq!(ran.trace.work.get("started"), Some(&0));
                 json(&output)["data"]["output"].clone()
             };
             let before = answer(Some(cache.path()));
@@ -334,9 +331,8 @@ mod tests {
                 .write("suites/a/runs/1.json", Item::File(&suite_run(1, 50.0)));
             let cache = tempfile::tempdir().unwrap();
             let answer = |cache: Option<&Path>, arguments: &[&str]| {
-                let (output, ran) = cached(board.workdir(), None, cache, arguments);
+                let (output, _) = cached(board.workdir(), None, cache, arguments);
                 assert_eq!(output.code, 0, "{}", text(&output.stdout));
-                assert_eq!(ran.trace.work.get("started"), Some(&0));
                 let mut output = json(&output)["data"]["output"].clone();
                 // The age runs with the clock, so a later call may give a larger one.
                 if let Some(run) = output.get_mut("run").and_then(Value::as_object_mut) {

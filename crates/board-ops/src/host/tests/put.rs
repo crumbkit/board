@@ -78,7 +78,6 @@ fn hosted(
         ..Plugins::default()
     };
     let called = call_base(&board, &plugins);
-    assert_eq!(board.take_trace().work.get("started"), Some(&0));
     called
         .map(|report| report.output)
         .map_err(|error| Box::new(error.refusal()))

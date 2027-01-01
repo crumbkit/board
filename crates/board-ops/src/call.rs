@@ -106,7 +106,6 @@ impl Board {
             },
             error => error,
         })?;
-        self.trace.borrow_mut().started(Vec::new());
         let mut report = self.hosted(&chosen, &resolved[chosen.index], input, plugins, memo)?;
         (report.warnings).splice(0..0, (chosen.warnings.into_iter()).chain(newer));
         Ok(report)

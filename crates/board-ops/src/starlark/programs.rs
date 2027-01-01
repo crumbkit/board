@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use board_model::{CapabilityName, Code, Fields, Refusal as BoardRefusal};
-use board_plugin::child::{Exited, ProcessError};
+use board_plugin::process::{Exited, ProcessError};
 use board_plugin::{Declaration, Filled, Programs, Runs};
 use board_plugin_runtime::{MAX_DEADLINE, Refusal, ceiling};
 use serde_json::{Map, Value, json};

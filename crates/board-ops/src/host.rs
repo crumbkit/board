@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use board_model::{CapabilityName, LogicalPath, ObjectId, PluginName, RecordType, Refusal};
-use board_plugin::child::{Exited, ProcessError};
+use board_plugin::process::{Exited, ProcessError};
 use board_plugin::{CallReport, Manifest, Target};
 pub use board_tree::Origin;
 use serde_json::Value;

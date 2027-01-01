@@ -6,7 +6,6 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use board_index::{Index, IndexError, Storage};
-use board_plugin::Spawned;
 
 use crate::board::Board;
 
@@ -32,11 +31,7 @@ pub struct Phase {
 impl Trace {
     /// Adds the time since `started` to the phase `name`.
     pub fn add(&mut self, name: &'static str, started: Instant) {
-        self.add_took(name, started, started.elapsed());
-    }
-
-    /// Adds `took`, from `started`, to the phase `name`.
-    fn add_took(&mut self, name: &'static str, started: Instant, took: Duration) {
+        let took = started.elapsed();
         if let Some(phase) = self.phases.iter_mut().find(|phase| phase.name == name) {
             phase.took += took;
             phase.entered += 1;
@@ -55,24 +50,11 @@ impl Trace {
         *self.work.entry(name).or_default() += count;
     }
 
-    /// Counts the plugin processes in `spawned` as `started`, and adds the
-    /// time each took to its first byte of reply to the phase `plugin.reply`.
-    pub(crate) fn started(&mut self, spawned: Vec<Spawned>) {
-        self.count("started", spawned.len());
-        for child in spawned {
-            if let Some(took) = child.replied {
-                self.add_took("plugin.reply", child.at, took);
-            }
-        }
-    }
-
-    /// Adds the processes `nested`, a nested call's trace, started, and the
-    /// snapshots it took, to this trace. Only these two, because they are
-    /// the work a call is budgeted on; the nested call's other phases
-    /// overlap the caller's `plugin.call` time, and counting them again
-    /// would double it.
+    /// Adds the snapshots `nested`, a nested call's trace, took to this
+    /// trace. Only these, because snapshots are the work a call is budgeted
+    /// on; the nested call's other phases overlap the caller's
+    /// `plugin.call` time, and counting them again would double it.
     pub(crate) fn fold(&mut self, nested: Self) {
-        self.count("started", nested.work.get("started").copied().unwrap_or(0));
         for phase in nested
             .phases
             .into_iter()

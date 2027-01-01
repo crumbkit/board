@@ -10,8 +10,8 @@ use board_scenario::{Item, Scenario};
 use serde_json::json;
 
 use crate::Board;
-use crate::gitleaks::Gitleaks;
-use crate::put::credential::input::{Holds, Input, held_span};
+use crate::gitleaks::{Gitleaks, ScanInput, held_span};
+use crate::put::credential::Holds;
 use crate::put::{Credentials, Expect, PutError};
 
 const CONFIG: &str = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
@@ -344,9 +344,13 @@ fn a_store_upload_refuses_escaped_credential_and_escape_depth_in_path_without_ec
 
 #[test]
 fn attachment_input_separates_parts_with_a_neutral_line_outside_any_part() {
-    let mut input = Input::default();
-    input.add(Holds::File, "password =\n");
-    input.add(Holds::Names, "/notes/aB9xK2mQ7pR4vT8wZ1yC6nF3jL5hD0eS.md");
+    let mut input = ScanInput::default();
+    input.add(Holds::File, "password =\n", &[]);
+    input.add(
+        Holds::Names,
+        "/notes/aB9xK2mQ7pR4vT8wZ1yC6nF3jL5hD0eS.md",
+        &[],
+    );
     assert_eq!(
         std::str::from_utf8(&input.bytes).unwrap(),
         "password =\nboard\n/notes/aB9xK2mQ7pR4vT8wZ1yC6nF3jL5hD0eS.md\n"

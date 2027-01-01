@@ -107,7 +107,6 @@ fn call(fixture: &Fixture, capability: &str, flags: &[&str], stdin: &str) -> (bo
     let output = run(arguments, &context, &mut stdin.as_bytes(), &mut ran);
     let document = json(&output);
     if output.code == 0 {
-        assert_eq!(ran.trace.work.get("started"), Some(&0));
         (true, document["data"]["output"].clone())
     } else {
         (false, document)
