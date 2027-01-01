@@ -165,7 +165,7 @@ fn fsmonitor_zero_walk_fast_path_and_command_parity() {
     let daemon = FsMonitorDaemon::start(root);
     let board1 = open_built(root);
     let snap1 = board1
-        .snapshot(board1.index(Some(cache.path())).unwrap(), None, Need::VIEW)
+        .snapshot(board1.index(Some(cache.path())).unwrap(), None, Need::View)
         .unwrap();
     assert!(snap1.report.work.wrote);
     let writer = Index::open(Some(cache.path()), board1.repository().path())
@@ -177,7 +177,7 @@ fn fsmonitor_zero_walk_fast_path_and_command_parity() {
 
     let board2 = open_built(root);
     let snap2 = board2
-        .snapshot(board2.index(Some(cache.path())).unwrap(), None, Need::CHECK)
+        .snapshot(board2.index(Some(cache.path())).unwrap(), None, Need::Check)
         .unwrap();
     assert!(!snap2.report.work.wrote);
     assert_eq!(
@@ -238,7 +238,7 @@ fn fsmonitor_invalidates_on_edit_create_stage_and_delete() {
     );
     let warm = open_built(root);
     let snap = warm
-        .snapshot(warm.index(Some(cache.path())).unwrap(), None, Need::VIEW)
+        .snapshot(warm.index(Some(cache.path())).unwrap(), None, Need::View)
         .unwrap();
     assert!(!snap.report.work.wrote);
     assert_eq!(warm.repository().directories_listed(), 0);
@@ -255,14 +255,14 @@ fn fsmonitor_invalidates_on_edit_create_stage_and_delete() {
     // Stage (.git/index change) invalidates fast path.
     let pre = open_built(root);
     let _ = pre
-        .snapshot(pre.index(Some(cache.path())).unwrap(), None, Need::VIEW)
+        .snapshot(pre.index(Some(cache.path())).unwrap(), None, Need::View)
         .unwrap();
     let stamp_before = pre.repository().git_stamp().unwrap();
     git(root, &["add", "tasks/b.json"]);
     let post = open_built(root);
     assert_ne!(post.repository().git_stamp().unwrap(), stamp_before);
     let snap_post = post
-        .snapshot(post.index(Some(cache.path())).unwrap(), None, Need::VIEW)
+        .snapshot(post.index(Some(cache.path())).unwrap(), None, Need::View)
         .unwrap();
     assert!(post.repository().directories_listed() > 0 || snap_post.report.work.wrote);
 

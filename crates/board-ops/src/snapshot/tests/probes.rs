@@ -158,7 +158,7 @@ fn listed(scenario: &Scenario, cache: &Path) -> [i64; 2] {
     let root = board.repository().path().to_path_buf();
     let index = board_index::Index::open(Some(cache), &root).unwrap();
     let ((), _, decided) = crate::index::transact(index, crate::index::short_wait, |writer| {
-        let (_, entries) = board.decide(writer, None, super::Need::VIEW)?;
+        let (_, entries) = board.decide(writer, None, super::Need::View)?;
         writer.prune()?;
         Ok(((), entries))
     })

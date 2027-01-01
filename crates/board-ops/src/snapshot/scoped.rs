@@ -32,7 +32,7 @@ impl Board {
         keep: &dyn Fn(&str, Option<&LogicalPath>) -> bool,
     ) -> Result<(), RefreshError> {
         let (writer, plain, _, cycles) = read;
-        let again = match slotted.filter(|_| need.reads_kept()) {
+        let again = match slotted {
             Some(slotted) => {
                 Self::again(writer, slotted, entries, facts)?.map(|again| (slotted, again))
             }
@@ -90,13 +90,12 @@ impl Board {
     ) -> Result<(), RefreshError> {
         let (writer, _, scopes, _) = read;
         let source = Source::Commit(mounted.commit);
-        let read_kept = need.reads_kept() && mounted.kept;
         // A source was not walked when its decision is kept or the scope
         // does not reach it.
-        let Some(walked) = (mounted.walked.as_ref()).filter(|_| !read_kept) else {
+        let Some(walked) = (mounted.walked.as_ref()).filter(|_| !mounted.kept) else {
             let key = mounted.key.as_ref().filter(|_| mounted.kept);
             let reached = scopes.contains_key(&source);
-            if let Some(key) = key.filter(|_| read_kept && reached) {
+            if let Some(key) = key.filter(|_| reached) {
                 work.kept += 1;
                 // A source only partly in scope reports its rows in it.
                 let within = |path: &str, logical: Option<&LogicalPath>| {

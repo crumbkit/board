@@ -135,10 +135,7 @@ pub(crate) fn board_local_manifest(value: &Value, name: &str) -> bool {
     };
     manifest.run.is_empty()
         && manifest.name.as_str() == name
-        && manifest.programs.is_empty()
-        && manifest.former_names.is_empty()
-        && (manifest.types.iter())
-            .all(|record_type| record_type.namespace() == manifest.name.as_str())
+        && crate::starlark::check_restricted_manifest(&manifest).is_ok()
 }
 
 /// Returns the plugin folder name when `path` is `/plugins/<name>/plugin` and

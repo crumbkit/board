@@ -63,7 +63,7 @@ impl Board {
     /// the scope.
     pub fn check_with(&self, scope: Option<&LogicalPath>, plugins: &Plugins<'_>) -> Outcome {
         let index = self.index(plugins.cache)?;
-        let snapshot = self.snapshot(index, scope, Need::CHECK)?;
+        let snapshot = self.snapshot(index, scope, Need::Check)?;
         let mut report = self.leave_out(snapshot.report);
         let resolved = self.resolved_plugins();
         let enabled = self.effective_enabled(&resolved);
@@ -128,7 +128,7 @@ impl Board {
     /// plugin checks to run.
     pub fn check_installed(&self, scope: Option<&LogicalPath>, plugins: &Plugins<'_>) -> Outcome {
         let index = self.index(plugins.cache)?;
-        let snapshot = self.snapshot(index, scope, Need::CHECK)?;
+        let snapshot = self.snapshot(index, scope, Need::Check)?;
         let mut report = self.leave_out(snapshot.report);
         report.entries.clear();
         Ok(report)

@@ -16,7 +16,7 @@ use crate::tests::{board, open, task};
 use crate::{CheckReport, Checked, Refreshed};
 use board_scenario::generated::{Generated, generated};
 
-use super::{Decide, Facts, FromKept, Indexing, Need, Referenced, Snapshot, known};
+use super::{Decide, Facts, Indexing, Need, Referenced, Snapshot, known};
 
 /// A snapshot with its views filled, as a query reads it.
 struct Filled {
@@ -27,30 +27,25 @@ struct Filled {
 /// Every reference each record of `board` makes, decided through `index`
 /// as refs decides them.
 fn referenced(board: &crate::Board, index: Index) -> Vec<Referenced> {
-    board
-        .snapshot(index, None, Need::REPORT)
-        .unwrap()
-        .references
+    board.snapshot(index, None, Need::Refs).unwrap().references
 }
 
 /// Decides every entry of `board` through `index` and fills the views.
 fn filled(board: &crate::Board, index: Index) -> Filled {
     let Snapshot {
         decided, report, ..
-    } = board.snapshot(index, None, Need::VIEW).unwrap();
+    } = board.snapshot(index, None, Need::View).unwrap();
     Filled {
         view: board.view(decided).unwrap(),
         report,
     }
 }
 
-impl Need {
-    /// A report, references and walk of every entry, all decided now, as a
-    /// warm run is compared with. It reads no decision the index keeps.
-    pub(crate) const REPORT: Self = Self {
-        reads_kept: false,
-        from_kept: FromKept::Views,
-    };
+/// The board in `scenario` with no named build, so snapshots read the warm
+/// blob and validation cache while deciding every entry fresh instead of
+/// reading kept decisions.
+fn unkept(scenario: &Scenario) -> crate::Board {
+    crate::Board::open(scenario.workdir(), None).unwrap()
 }
 
 mod cache;
@@ -64,10 +59,10 @@ mod worktree;
 /// How many validations and how many blob facts deciding `scenario`
 /// through the index in `cache` looks up.
 fn looked_up(scenario: &Scenario, cache: &std::path::Path) -> (usize, usize) {
-    let board = open(scenario);
+    let board = unkept(scenario);
     let index = Index::open(Some(cache), board.repository().path()).unwrap();
     let (read, _, _) = crate::index::transact(index, crate::index::short_wait, |writer| {
-        let (_, entries) = board.decide(writer, None, Need::REPORT)?;
+        let (_, entries) = board.decide(writer, None, Need::Refs)?;
         Ok(((writer.validations_read(), writer.blobs_read()), entries))
     })
     .unwrap();
@@ -117,7 +112,7 @@ fn a_check_looks_up_each_records_validation_once_cold_and_warm() {
 /// reported.
 fn decided(scenario: &Scenario, index: Index) -> CheckReport {
     open(scenario)
-        .snapshot(index, None, Need::REPORT)
+        .snapshot(index, None, Need::Check)
         .unwrap()
         .report
 }
@@ -248,21 +243,22 @@ fn prune(index: Index) -> usize {
 /// reported with every entry decided.
 fn agrees(scenario: &Scenario, warm: &dyn Fn() -> Index) -> Result<CheckReport, TestCaseError> {
     let board = open(scenario);
+    let fresh = unkept(scenario);
     let cold = || Index::open(None, board.repository().path()).unwrap();
     let (warm_view, cold_view) = (filled(&board, warm()), filled(&board, cold()));
     let checked = [warm(), cold()].map(|index| {
-        let snapshot = board.snapshot(index, None, Need::CHECK).unwrap();
+        let snapshot = board.snapshot(index, None, Need::Check).unwrap();
         snapshot.report.entries
     });
     let refs = [warm(), cold()].map(|index| {
-        let snapshot = board.snapshot(index, None, Need::REFS).unwrap();
+        let snapshot = board.snapshot(index, None, Need::Refs).unwrap();
         (
             snapshot.report.entries,
             sorted_references(snapshot.references),
         )
     });
     let [warm, cold] = [warm(), cold()].map(|index| {
-        let snapshot = board.snapshot(index, None, Need::REPORT).unwrap();
+        let snapshot = fresh.snapshot(index, None, Need::Refs).unwrap();
         (snapshot.report, snapshot.references)
     });
     for (entries, references) in &refs {
@@ -311,17 +307,18 @@ fn sorted_references(mut references: Vec<Referenced>) -> Vec<Referenced> {
 /// and requires them to agree, failing or not.
 fn scoped_agrees(scenario: &Scenario, warm: &dyn Fn() -> Index) -> Result<(), TestCaseError> {
     let board = open(scenario);
+    let fresh = unkept(scenario);
     let code = |error: crate::CheckError| error.code();
     for scope in ["/vendor", "/vendor/tasks"] {
         let scope = scope.parse().unwrap();
         let [reported, cold] = [warm(), cold_index(&board)].map(|index| {
-            let snapshot = board.snapshot(index, Some(&scope), Need::REPORT);
+            let snapshot = fresh.snapshot(index, Some(&scope), Need::Refs);
             snapshot.map(|snapshot| (snapshot.report.entries, snapshot.references))
         });
         let cold = cold.map_err(code);
         prop_assert_eq!(reported.map_err(code), cold.clone());
         for index in [warm(), cold_index(&board)] {
-            let snapshot = board.snapshot(index, Some(&scope), Need::CHECK);
+            let snapshot = board.snapshot(index, Some(&scope), Need::Check);
             let entries = snapshot.map(|snapshot| snapshot.report.entries);
             let expected = cold.clone().map(|(entries, _)| entries);
             prop_assert_eq!(entries.map_err(code), expected);
@@ -408,7 +405,7 @@ fn built_on(scenario: &Scenario, threads: usize) -> (CheckReport, Vec<Referenced
         .repository()
         .set_threads(std::num::NonZeroUsize::new(threads).unwrap());
     let cold = Index::open(None, board.repository().path()).unwrap();
-    let snapshot = board.snapshot(cold, None, Need::REPORT).unwrap();
+    let snapshot = board.snapshot(cold, None, Need::Refs).unwrap();
     let view = board.view(snapshot.decided).unwrap();
     let tables = EVERY_TABLE
         .iter()
@@ -825,12 +822,12 @@ fn pointer_bytes_at_a_json_path_and_behind_a_symlink_are_followed_and_at_a_schem
         .write("tasks/b.json", Item::File(&see("/links/l")))
         .write("tasks/c.json", Item::File(&see("/x")))
         .write("tasks/d.json", Item::File(&see("/projects/p")));
-    let board = open(&scenario);
+    let board = unkept(&scenario);
     let cache = tempfile::tempdir().unwrap();
     let root = board.repository().path().to_path_buf();
     for _cold_then_warm in 0..2 {
         let index = Index::open(Some(cache.path()), &root).unwrap();
-        let snapshot = board.snapshot(index, None, Need::REPORT).unwrap();
+        let snapshot = board.snapshot(index, None, Need::Refs).unwrap();
         let through = |task: &str| {
             (
                 format!("tasks/{task}.json"),

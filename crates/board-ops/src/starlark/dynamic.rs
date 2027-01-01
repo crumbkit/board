@@ -9,12 +9,12 @@ use board_plugin::{MANIFEST_FILE, MANIFEST_TYPE, Manifest};
 use board_plugin_runtime::CodeError;
 use board_tree::Repository;
 use board_validate::Schema;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::confine::{Confined, FolderReader, GitFolder};
 use super::load::{Loaded, Origin, loaded_blob};
 use super::record::PluginRecord;
-use super::run::{Offered, run_loaded};
+use super::run::call_loaded;
 use crate::{Host, PluginError};
 
 /// Where a dynamic Starlark plugin folder was loaded from.
@@ -143,12 +143,56 @@ pub(crate) fn load_git_folder(
     load_folder_from(&git_folder, entry_name, source)
 }
 
-fn programs_refusal(source: FolderSource, name: &PluginName) -> Option<FolderError> {
-    match source {
-        FolderSource::BoardLocal => Some(FolderError::BoardLocalPrograms { name: name.clone() }),
-        FolderSource::MountedPack => Some(FolderError::MountedPackPrograms { name: name.clone() }),
-        FolderSource::UserGlobal => None,
+/// Why a restricted (board-local or mounted-pack) plugin manifest is refused.
+pub(crate) enum RestrictedViolation {
+    Programs,
+    FormerNames,
+    ForeignType(RecordType),
+}
+
+/// Checks the security restrictions shared by board-local and mounted-pack
+/// manifests: no `programs`, no `former_names`, and every shipped type in the
+/// plugin's own namespace.
+pub(crate) fn check_restricted_manifest(manifest: &Manifest) -> Result<(), RestrictedViolation> {
+    if !manifest.programs.is_empty() {
+        return Err(RestrictedViolation::Programs);
     }
+    if !manifest.former_names.is_empty() {
+        return Err(RestrictedViolation::FormerNames);
+    }
+    if let Some(record_type) = (manifest.types.iter())
+        .find(|record_type| record_type.namespace() != manifest.name.as_str())
+    {
+        return Err(RestrictedViolation::ForeignType(record_type.clone()));
+    }
+    Ok(())
+}
+
+/// Maps a [`RestrictedViolation`] for `source` to its [`FolderError`], or
+/// `None` when `source` is unrestricted (`FolderSource::UserGlobal`).
+fn restricted_error(
+    source: FolderSource,
+    name: &PluginName,
+    violation: RestrictedViolation,
+) -> Option<FolderError> {
+    let board_local = match source {
+        FolderSource::BoardLocal => true,
+        FolderSource::MountedPack => false,
+        FolderSource::UserGlobal => return None,
+    };
+    let name = name.clone();
+    Some(match (board_local, violation) {
+        (true, RestrictedViolation::Programs) => FolderError::BoardLocalPrograms { name },
+        (false, RestrictedViolation::Programs) => FolderError::MountedPackPrograms { name },
+        (true, RestrictedViolation::FormerNames) => FolderError::BoardLocalFormerNames { name },
+        (false, RestrictedViolation::FormerNames) => FolderError::MountedPackFormerNames { name },
+        (true, RestrictedViolation::ForeignType(record_type)) => {
+            FolderError::BoardLocalForeignType { name, record_type }
+        }
+        (false, RestrictedViolation::ForeignType(record_type)) => {
+            FolderError::MountedPackForeignType { name, record_type }
+        }
+    })
 }
 
 /// Enforces the stricter security boundaries shared by board-local and
@@ -162,36 +206,10 @@ fn check_restricted(
     if source == FolderSource::UserGlobal {
         return Ok(());
     }
-    if !manifest.programs.is_empty()
-        && let Some(error) = programs_refusal(source, entry_name)
+    if let Err(violation) = check_restricted_manifest(manifest)
+        && let Some(error) = restricted_error(source, entry_name, violation)
     {
         return Err(error);
-    }
-    if !manifest.former_names.is_empty() {
-        return Err(match source {
-            FolderSource::BoardLocal => FolderError::BoardLocalFormerNames {
-                name: entry_name.clone(),
-            },
-            FolderSource::MountedPack => FolderError::MountedPackFormerNames {
-                name: entry_name.clone(),
-            },
-            FolderSource::UserGlobal => unreachable!(),
-        });
-    }
-    if let Some(record_type) = (manifest.types.iter())
-        .find(|record_type| record_type.namespace() != manifest.name.as_str())
-    {
-        return Err(match source {
-            FolderSource::BoardLocal => FolderError::BoardLocalForeignType {
-                name: entry_name.clone(),
-                record_type: record_type.clone(),
-            },
-            FolderSource::MountedPack => FolderError::MountedPackForeignType {
-                name: entry_name.clone(),
-                record_type: record_type.clone(),
-            },
-            FolderSource::UserGlobal => unreachable!(),
-        });
     }
     Ok(())
 }
@@ -241,7 +259,7 @@ fn load_folder_from(
         return Ok(None);
     }
     if has_raw_programs(&value)
-        && let Some(error) = programs_refusal(source, entry_name)
+        && let Some(error) = restricted_error(source, entry_name, RestrictedViolation::Programs)
     {
         return Err(error);
     }
@@ -338,31 +356,15 @@ impl DynamicFolder {
         capability: &CapabilityName,
         input: &Value,
     ) -> Result<Value, PluginError> {
-        let Some(code) = self.loaded() else {
-            return Err(PluginError {
-                code: format!("{}::run::no_code", self.manifest.name),
-                message: format!(
-                    "{} ships no main.star, so it runs no capability {capability}",
-                    self.manifest.name
-                ),
-                fields: Map::new(),
-                hint: None,
-            });
-        };
-        let found = (self.manifest.capabilities.iter()).find(|offered| offered.name == *capability);
+        let loaded = self.loaded();
         let programs = (self.source == FolderSource::UserGlobal).then_some(&self.manifest.programs);
-        let offered = Offered {
-            timeout: found.and_then(|offered| offered.timeout),
-            output: found.map(|offered| &offered.output),
-            programs,
-        };
-        let warn_copy = self.source != FolderSource::BoardLocal;
-        run_loaded(
+        call_loaded(
             host,
-            &code,
-            (capability.as_str(), input),
-            offered,
-            warn_copy,
+            &self.manifest,
+            loaded.as_ref().map(|code| (code, &[][..])),
+            (capability, input),
+            programs,
+            self.source != FolderSource::BoardLocal,
         )
     }
 

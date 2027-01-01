@@ -58,63 +58,29 @@ pub(crate) struct Snapshot {
     pub(crate) kept: Keys,
 }
 
-/// What a snapshot is for, which decides whether it reads decisions the
-/// index keeps and what it takes from one it reads.
+/// What a snapshot is for, which decides what it takes from kept decisions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Need {
-    reads_kept: bool,
-    from_kept: FromKept,
-}
-
-/// What a snapshot takes from a decision the index keeps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FromKept {
-    /// Its rows fill the views.
-    Views,
-    /// Its rows fill the report.
-    Report,
-    /// Its rows and references fill the report and the references.
-    ReportAndRefs,
+pub(crate) enum Need {
+    /// Views of every entry. Kept decisions fill the views without walking or
+    /// deciding their sources.
+    View,
+    /// A report only. Kept decisions in scope fill the report.
+    Check,
+    /// A report and references of every entry. Kept decisions fill both.
+    Refs,
 }
 
 impl Need {
-    /// Views of every entry. A mounted source whose decision the index
-    /// keeps is neither walked nor decided, and its kept rows fill the views.
-    pub(crate) const VIEW: Self = Self {
-        reads_kept: true,
-        from_kept: FromKept::Views,
-    };
-    /// A report only. The working tree's kept decision and each mounted
-    /// source whose decision the index keeps and the scope reaches are
-    /// neither walked nor decided, and their kept rows in scope fill the
-    /// report.
-    pub(crate) const CHECK: Self = Self {
-        reads_kept: true,
-        from_kept: FromKept::Report,
-    };
-    /// A report and references of every entry. A mounted source whose
-    /// decision the index keeps is neither walked nor decided, and its kept
-    /// rows and references fill the report and the references.
-    pub(crate) const REFS: Self = Self {
-        reads_kept: true,
-        from_kept: FromKept::ReportAndRefs,
-    };
-
-    /// Whether this need reads the decisions the index keeps.
-    fn reads_kept(self) -> bool {
-        self.reads_kept
-    }
-
     /// Whether this need reports the rows of a decision it reads from the
     /// index.
     fn reports_kept(self) -> bool {
-        self.from_kept != FromKept::Views
+        self != Self::View
     }
 
     /// Whether this need takes the references of a decision it reads from
     /// the index.
     fn refs_kept(self) -> bool {
-        self.from_kept == FromKept::ReportAndRefs
+        self == Self::Refs
     }
 }
 
@@ -255,9 +221,9 @@ impl Board {
             board: self,
         };
         let pointers = writer.slot_pointers(&slot)?;
-        let mounts =
-            self.repositories()
-                .walk_mounts_held(pointers, &mut idx, (&build, true), scope)?;
+        let mounts = self
+            .repositories()
+            .walk_mounts_held(pointers, &mut idx, &build, scope)?;
         drop(timed);
         let same = mounts.worktree_probes().is_some_and(|p| {
             p.len() == row.probes.len()
@@ -349,9 +315,7 @@ impl Board {
         need: Need,
     ) -> Run<(CheckReport, Vec<Referenced>, Walked, Keys)> {
         let mut pre_work = Refreshed::default();
-        if need.reads_kept()
-            && let Some(hit) = self.try_fsmonitor(writer, scope, need, &mut pre_work)?
-        {
+        if let Some(hit) = self.try_fsmonitor(writer, scope, need, &mut pre_work)? {
             return Ok(hit);
         }
         let pre_walk = self.repository().fsmonitor_query("").and_then(|r| {
@@ -369,7 +333,7 @@ impl Board {
                 work: &mut refresh.work,
                 board: self,
             },
-            (&self.decision_build(), need.reads_kept()),
+            &self.decision_build(),
             scope,
         )?;
         if let Some(scan) = mounts.listed {
@@ -384,12 +348,10 @@ impl Board {
             &mounts,
             (&refresh.entries, &refresh.listings),
             refresh.head,
-            need.reads_kept(),
         )?;
         let held = slotted.as_ref().is_some_and(Slotted::held);
-        let unkept_mount =
-            (mounts.sources.iter()).any(|m| m.walked.is_some() && !(need.reads_kept() && m.kept));
-        let need_facts = !(held && need.reads_kept()) || unkept_mount;
+        let unkept_mount = (mounts.sources.iter()).any(|m| m.walked.is_some() && !m.kept);
+        let need_facts = !held || unkept_mount;
         if need_facts {
             self.ensure_facts(writer, &mut refresh)?;
         }
@@ -397,15 +359,14 @@ impl Board {
             (Decisions::default(), Source::WorkingTree, &mounts.scopes);
         let in_root = |_: &str, logical: Option<&LogicalPath>| in_scope(scopes, &root, logical);
         let keep: Keep<'_> = scope.map(|_| &in_root as _);
-        let (validating, kept) =
-            if let Some(slotted) = slotted.as_ref().filter(|_| held && need.reads_kept()) {
-                unvalidated(&refresh.kept, &mut refresh.work);
-                decided.read_kept(writer, (&slotted.board, &slotted.slot), need, keep)?;
-                writer.reach(&root, Some(&slotted.slot), None)?;
-                (None, Some(refresh.kept))
-            } else {
-                (Some(Validating::new(self.repository(), refresh.kept)), None)
-            };
+        let (validating, kept) = if let Some(slotted) = slotted.as_ref().filter(|_| held) {
+            unvalidated(&refresh.kept, &mut refresh.work);
+            decided.read_kept(writer, (&slotted.board, &slotted.slot), need, keep)?;
+            writer.reach(&root, Some(&slotted.slot), None)?;
+            (None, Some(refresh.kept))
+        } else {
+            (Some(Validating::new(self.repository(), refresh.kept)), None)
+        };
         let mut listings = Some(refresh.listings);
         let plain = if need_facts {
             let walked_facts = (mounts.sources.iter()).filter_map(|m| Some(&m.walked.as_ref()?.1));
@@ -427,7 +388,7 @@ impl Board {
             if let Some(keep) = keep {
                 self.decide_scoped(read, listed, slotted.as_ref(), deciding, into, keep)?;
             } else {
-                self.decide_slotted(read, listed, (slotted.as_ref(), held), deciding, into)?;
+                self.decide_slotted(read, listed, slotted.as_ref(), deciding, into)?;
             }
             validating.finish(&mut refresh.work);
         }
@@ -470,18 +431,17 @@ impl Board {
 
     /// Decides the working tree, and keeps its rows in the slot when they
     /// may be kept: after a change, only the entries the change could alter
-    /// when the slot allows ([`Board::again`]), else every entry. A run whose
-    /// tree the slot holds (`held`) keeps nothing more.
+    /// when the slot allows ([`Board::again`]), else every entry.
     fn decide_slotted(
         &self,
         read: (&Writer, &BlobSet, &Scopes, &Cycles),
         (entries, facts, listings, head): (&[Entry], &mut Facts, Listings, Option<ObjectId>),
-        (slotted, in_slot): (Option<&Slotted>, bool),
+        slotted: Option<&Slotted>,
         (need, validating): (Need, &mut Validating<'_>),
         (decided, work): (&mut Decisions, &mut Refreshed),
     ) -> Result<(), RefreshError> {
         let writer = read.0;
-        let partial = match slotted.filter(|_| need.reads_kept() && !in_slot) {
+        let partial = match slotted {
             Some(slotted) => Self::again(writer, slotted, entries, facts)?,
             None => None,
         };
@@ -492,11 +452,7 @@ impl Board {
             }
             _ => None,
         };
-        // A run whose tree the slot holds keeps nothing, so it records no
-        // reads.
-        let crossings = slotted
-            .filter(|_| !in_slot)
-            .map(|slotted| &slotted.crossings);
+        let crossings = slotted.map(|slotted| &slotted.crossings);
         if let Some((again, mut heads, flipped, slotted)) = partial {
             let Again { only, removed } = again;
             let plan = (Some(&only), crossings, &mut *validating);
@@ -516,16 +472,11 @@ impl Board {
         let listed = (entries, facts, listings, &mut heads);
         let plan = (None, crossings, validating);
         let rows = self.decide_worktree(read, listed, plan, decided, work)?;
-        match slotted {
-            Some(slotted) if in_slot => {
-                decided.resolved.clear();
-                writer.reach(&Source::WorkingTree, Some(&slotted.slot), None)?;
-            }
-            Some(slotted) if rows.storable => {
-                let kept = (&rows.inputs[..], &[][..]);
-                Self::keep_slot(writer, (slotted, None), kept, decided)?;
-            }
-            _ => {}
+        if let Some(slotted) = slotted
+            && rows.storable
+        {
+            let kept = (&rows.inputs[..], &[][..]);
+            Self::keep_slot(writer, (slotted, None), kept, decided)?;
         }
         Ok(())
     }
@@ -719,18 +670,18 @@ impl Board {
             Keepable::Lacking => mounted.lacking.as_ref(),
             Keepable::Never => None,
         };
-        let key = match (mounted.key.as_ref(), storable) {
-            (Some(key), _) if mounted.kept => Some(key),
-            (Some(_), Some(key)) => {
-                let details = decided.checked[checked..].iter().map(crate::check::to_kept);
-                let place = board_index::Place::Mount(&mounted.route);
-                writer.put_decision(key, place, rows.iter().zip(details))?;
-                let references = decided.references[first_reference..].iter();
-                let each = references.map(|referenced| (&referenced.path[..], &referenced.reached));
-                writer.put_references(key, &decide::board(mounted), each)?;
-                Some(key)
-            }
-            _ => None,
+        let key = if mounted.key.is_some()
+            && let Some(key) = storable
+        {
+            let details = decided.checked[checked..].iter().map(crate::check::to_kept);
+            let place = board_index::Place::Mount(&mounted.route);
+            writer.put_decision(key, place, rows.iter().zip(details))?;
+            let references = decided.references[first_reference..].iter();
+            let each = references.map(|referenced| (&referenced.path[..], &referenced.reached));
+            writer.put_references(key, &decide::board(mounted), each)?;
+            Some(key)
+        } else {
+            None
         };
         if key.is_some() {
             decided.resolved.truncate(start);

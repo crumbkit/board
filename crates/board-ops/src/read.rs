@@ -137,7 +137,7 @@ impl Board {
         let scope = (display != LogicalPath::root()).then_some(&display);
         let index = self.index(cache).map_err(CheckError::from);
         let snapshot = index
-            .and_then(|index| self.snapshot(index, scope, Need::CHECK))
+            .and_then(|index| self.snapshot(index, scope, Need::Check))
             .map_err(|source| ReadError::Check { source })?;
         let mut checked: HashMap<(Source, String), (Kind, Status)> = snapshot
             .report

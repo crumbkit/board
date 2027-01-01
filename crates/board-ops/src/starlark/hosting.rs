@@ -1,15 +1,12 @@
 //! The host a plugin's starlark code sees when a `board plugin` command
 //! runs it, as a built-in plugin's call sees one.
 
-use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::SystemTime;
 
 use board_model::{PluginName, Refusal};
-use board_plugin::{CallError, Environment, VariableName};
+use board_plugin::{CallError, VariableName};
 
-use crate::host::{Hosted, Settings, Variables};
+use crate::host::Hosted;
 use crate::plugins::{CallFailed, Plugins};
 use crate::{Board, Host};
 
@@ -39,40 +36,24 @@ impl Board {
         name: &PluginName,
         run: impl FnOnce(&dyn Host) -> R,
     ) -> Result<Hosting<R>, Box<Refusal>> {
-        let environment: &Environment = &plugins.environment;
+        let environment = &plugins.environment;
         let root = self.repository().path();
         let pass: Vec<VariableName> = (PASSED.iter())
             .filter_map(|variable| variable.parse().ok())
             .collect();
         let refused = |error: CallError| Box::new(CallFailed::from(error).refusal());
-        let warnings = RefCell::default();
-        let written = RefCell::default();
-        let host = Hosted {
-            board: self,
-            settings: Settings {
-                now: SystemTime::now(),
-                day_start: (environment.day_start.as_ref())
-                    .map(|text| text.to_string_lossy().into_owned()),
-                utc_offset: environment.utc_offset,
-                caller: environment.caller.as_ref().map(PathBuf::from),
-                environment: Variables(
-                    board_plugin::passed_as(&pass, name, environment).map_err(refused)?,
-                ),
-            },
-            plugin: Ok(name.clone()),
-            plugins: Plugins {
-                environment: environment.nested_as(&pass, name, root).map_err(refused)?,
-                known: plugins.known,
-                ..*plugins
-            },
-            warnings: &warnings,
-            written: &written,
-            memo: Rc::default(),
-        };
+        let host = Hosted::for_board(
+            self,
+            plugins,
+            Ok(name.clone()),
+            board_plugin::passed_as(&pass, name, environment).map_err(refused)?,
+            environment.nested_as(&pass, name, root).map_err(refused)?,
+            Rc::default(),
+        );
         let returned = run(&host);
         Ok(Hosting {
             returned,
-            warnings: warnings.into_inner(),
+            warnings: host.warnings.into_inner(),
         })
     }
 }

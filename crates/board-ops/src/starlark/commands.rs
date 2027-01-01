@@ -313,12 +313,7 @@ impl Board {
             let fields = [("name", json!(name)), ("path", json!(path))];
             return Err(refused(Code::PluginCodeExists, msg, &fields, None).into());
         }
-        let text = lines
-            .iter()
-            .map(Value::to_string)
-            .collect::<Vec<_>>()
-            .join("\n");
-        (self.put_batch(&mut text.as_bytes())).map_err(|error| Box::new(error.refusal()))?;
+        (self.put_batch_values(&lines)).map_err(|error| Box::new(error.refusal()))?;
         Ok(Copied {
             name: name.to_string(),
             record,

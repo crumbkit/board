@@ -81,7 +81,7 @@ fn ls_walked(
 ) -> Vec<&'static str> {
     let board = open(scenario);
     let index = board.index(Some(cache)).unwrap();
-    let snapshot = board.snapshot(index, scope(path).as_ref(), Need::REPORT);
+    let snapshot = board.snapshot(index, scope(path).as_ref(), Need::Check);
     let snapshot = snapshot.unwrap();
     let mut walked: Vec<&str> = (snapshot.walked.iter())
         .filter_map(|(source, _)| match source {
@@ -93,6 +93,38 @@ fn ls_walked(
     walked.sort_unstable();
     assert_eq!(snapshot.report.work.walked, walked.len(), "{path}");
     walked
+}
+
+/// The decision keys already kept for mounts reached by `path` in `cache`.
+fn kept_keys(scenario: &Scenario, path: &str, cache: &Path) -> Vec<board_model::Digest> {
+    let board = open(scenario);
+    board
+        .snapshot(
+            board.index(Some(cache)).unwrap(),
+            scope(path).as_ref(),
+            Need::Refs,
+        )
+        .unwrap()
+        .kept
+        .into_iter()
+        .map(|(_, key, _)| key)
+        .collect()
+}
+
+/// Drops the kept decisions for `keys` in `cache`, leaving cached pointer
+/// lists intact so the next scoped walk exercises mount-scope filtering
+/// directly.
+fn forget_decisions(scenario: &Scenario, cache: &Path, keys: &[board_model::Digest]) {
+    if keys.is_empty() {
+        return;
+    }
+    let board = open(scenario);
+    let index = board.index(Some(cache)).unwrap();
+    let writer = index.write().unwrap();
+    for key in keys {
+        writer.forget(key, None).unwrap();
+    }
+    writer.decide(Vec::new()).unwrap();
 }
 
 /// What `ls` of `path` lists, without the work it did or where its index
@@ -129,8 +161,11 @@ fn a_warm_scoped_ls_walks_only_the_mounts_its_scope_reaches_and_its_wider_twin_w
     let walked = |path| ls_walked(board, path, cache.path());
     let every = ["a", "b", "inner"];
     assert_eq!(walked("/"), every, "cold: every source is walked");
+    let keys = kept_keys(&scenario, "/", cache.path());
     for (path, reached) in SCOPES {
+        forget_decisions(&scenario, cache.path(), &keys);
         assert_eq!(walked(path), reached, "{path}");
+        forget_decisions(&scenario, cache.path(), &keys);
         assert_eq!(walked("/"), every, "after {path}");
     }
     let report = open(&scenario).check(scope("/tasks").as_ref(), Some(cache.path()));
@@ -308,6 +343,8 @@ fn an_unscoped_check_after_cold_and_warm_scoped_ones_answers_as_a_cold_one() {
         let cache = tempfile::tempdir().unwrap();
         checked(&scenario, path, Some(cache.path()));
         checked(&scenario, path, Some(cache.path()));
+        let keys = kept_keys(&scenario, path, cache.path());
+        forget_decisions(&scenario, cache.path(), &keys);
         let walked = ls_walked(board, path, cache.path());
         assert_eq!(walked, reached, "{path}");
         let warm = checked(&scenario, "/", Some(cache.path()));

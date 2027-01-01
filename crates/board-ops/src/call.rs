@@ -1,15 +1,12 @@
 //! `call` (docs/plugins.md, Calling a capability).
 
-use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::SystemTime;
 
 use board_plugin::{CallError, CallReport, Chosen, PluginFailure, Target};
 use serde_json::Value;
 
 use crate::Board;
-use crate::host::{Hosted, Memo, PluginError, Settings, Variables};
+use crate::host::{Hosted, Memo, PluginError};
 use crate::plugins::{Plugins, ResolvedPlugin, offered_of, refresh_hint};
 use crate::refresh::Refreshed;
 
@@ -146,35 +143,22 @@ impl Board {
     ) -> Result<CallReport, CallError> {
         let environment = &plugins.environment;
         let root = self.repository().path();
-        let (warnings, written) = (RefCell::default(), RefCell::default());
-        let host = Hosted {
-            board: self,
-            settings: Settings {
-                now: SystemTime::now(),
-                day_start: (environment.day_start.as_ref())
-                    .map(|text| text.to_string_lossy().into_owned()),
-                utc_offset: environment.utc_offset,
-                caller: environment.caller.as_ref().map(PathBuf::from),
-                environment: Variables(board_plugin::passed(chosen, environment)?),
-            },
-            // As `board call` sets `BOARD_PLUGIN`: the plugin already named,
-            // else this one. A put refuses a name that does not parse.
-            plugin: match &environment.plugin {
-                Some(text) => {
-                    (text.to_str().and_then(|name| name.parse().ok())).ok_or_else(|| text.clone())
-                }
-                None => Ok(chosen.manifest.name.clone()),
-            },
-            // What the plugin's own `board` reads.
-            plugins: Plugins {
-                environment: environment.nested(chosen, root)?,
-                known: plugins.known,
-                ..*plugins
-            },
-            warnings: &warnings,
-            written: &written,
-            memo,
+        // As `board call` sets `BOARD_PLUGIN`: the plugin already named,
+        // else this one. A put refuses a name that does not parse.
+        let as_plugin = match &environment.plugin {
+            Some(text) => {
+                (text.to_str().and_then(|name| name.parse().ok())).ok_or_else(|| text.clone())
+            }
+            None => Ok(chosen.manifest.name.clone()),
         };
+        let host = Hosted::for_board(
+            self,
+            plugins,
+            as_plugin,
+            board_plugin::passed(chosen, environment)?,
+            environment.nested(chosen, root)?,
+            memo,
+        );
         let plugin = &chosen.manifest.name;
         let capability = &chosen.capability().name;
         let bad = |reason| CallError::BadOutput {
@@ -195,7 +179,7 @@ impl Board {
                     failure: Box::new(
                         PluginFailure::parse(plugin, code, message, fields, hint).map_err(bad)?,
                     ),
-                    stderr: (warnings.borrow().iter())
+                    stderr: (host.warnings.borrow().iter())
                         .flat_map(|line| {
                             format!("warning: {}\n", board_model::escaped(line)).into_bytes()
                         })
@@ -207,8 +191,8 @@ impl Board {
             plugin: plugin.clone(),
             capability: capability.clone(),
             output,
-            warnings: warnings.into_inner(),
-            written: written.into_inner(),
+            warnings: host.warnings.into_inner(),
+            written: host.written.into_inner(),
         })
     }
 }

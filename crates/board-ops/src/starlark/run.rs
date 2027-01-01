@@ -2,8 +2,10 @@
 //! that commits what it queued in one put whose commit names the plugin,
 //! and the refusal it ends with.
 
-use board_model::{Code, Fields, ObjectId, PluginCode, PluginName, Refusal, RefusalCode};
-use board_plugin::Programs;
+use board_model::{
+    CapabilityName, Code, Fields, ObjectId, PluginCode, PluginName, Refusal, RefusalCode,
+};
+use board_plugin::{Manifest, Programs};
 use board_plugin_runtime::{Ended, Limits, Reach, RunError, Runtime, Setup, function_name};
 use board_validate::Schema;
 use serde_json::{Map, Value, json};
@@ -306,36 +308,13 @@ fn as_plugins(plugin: &str, refusal: Refusal) -> PluginError {
     }
 }
 
-/// Runs `shipped`'s capability `capability` from shipped source, warning if
-/// the board holds an unrun copy at `/plugins/<name>/`.
-pub fn run_shipped(
+/// Runs `code`'s `capability` as a plugin call, optionally warning when the
+/// board holds an unrun legacy copy at `/plugins/<name>/`, and mapping any
+/// refusal into a [`PluginError`].
+fn run_plugin(
     host: &dyn Host,
-    shipped: &Shipped,
-    (capability, input): (&str, &Value),
-    offered: Offered<'_>,
-) -> Result<Value, PluginError> {
-    let plugin = shipped.plugin;
-    if holds_copy(host, plugin) {
-        host.warn(&unrun_copy(plugin));
-    }
-    let ran = (|| {
-        let code = shipped_code(shipped);
-        let limits = limits(&offered);
-        let parsed = parse(host, &code, &limits)?;
-        let call = (capability, input);
-        run_parsed(host, (&code, &parsed, &[shipped]), call, offered, &limits)
-    })();
-    ran.map(|ran| ran.output)
-        .map_err(|refusal| as_plugins(plugin, *refusal))
-}
-
-/// Runs a dynamically loaded folder plugin's `capability` from `code`,
-/// optionally warning when the board holds an unrun legacy copy at
-/// `/plugins/<name>/plugin`.
-pub(crate) fn run_loaded(
-    host: &dyn Host,
-    code: &Loaded,
-    (capability, input): (&str, &Value),
+    (code, shipped): (&Loaded, &[&Shipped]),
+    call: (&str, &Value),
     offered: Offered<'_>,
     warn_copy: bool,
 ) -> Result<Value, PluginError> {
@@ -343,12 +322,51 @@ pub(crate) fn run_loaded(
     if warn_copy && holds_copy(host, plugin) {
         host.warn(&unrun_copy(plugin));
     }
-    let ran = (|| {
-        let limits = limits(&offered);
-        let parsed = parse(host, code, &limits)?;
-        let call = (capability, input);
-        run_parsed(host, (code, &parsed, &[]), call, offered, &limits)
-    })();
-    ran.map(|ran| ran.output)
+    run(host, (code, shipped), call, offered)
+        .map(|ran| ran.output)
         .map_err(|refusal| as_plugins(plugin, *refusal))
+}
+
+/// Runs `shipped`'s capability `capability` from shipped source, warning if
+/// the board holds an unrun copy at `/plugins/<name>/`.
+pub fn run_shipped(
+    host: &dyn Host,
+    shipped: &Shipped,
+    call: (&str, &Value),
+    offered: Offered<'_>,
+) -> Result<Value, PluginError> {
+    let code = shipped_code(shipped);
+    run_plugin(host, (&code, &[shipped]), call, offered, true)
+}
+
+/// Runs `capability` of a folder plugin (`manifest`) through `code`, returning
+/// `<name>::run::no_code` when `code` is `None`. `programs` are the declared
+/// external programs the plugin may invoke, and `warn_copy` controls whether
+/// an unrun legacy copy at `/plugins/<name>/plugin` emits a warning.
+pub(crate) fn call_loaded(
+    host: &dyn Host,
+    manifest: &Manifest,
+    code: Option<(&Loaded, &[&Shipped])>,
+    (capability, input): (&CapabilityName, &Value),
+    programs: Option<&Programs>,
+    warn_copy: bool,
+) -> Result<Value, PluginError> {
+    let Some(code) = code else {
+        return Err(PluginError {
+            code: format!("{}::run::no_code", manifest.name),
+            message: format!(
+                "{} ships no main.star, so it runs no capability {capability}",
+                manifest.name
+            ),
+            fields: Map::new(),
+            hint: None,
+        });
+    };
+    let found = (manifest.capabilities.iter()).find(|offered| offered.name == *capability);
+    let offered = Offered {
+        timeout: found.and_then(|offered| offered.timeout),
+        output: found.map(|offered| &offered.output),
+        programs,
+    };
+    run_plugin(host, code, (capability.as_str(), input), offered, warn_copy)
 }

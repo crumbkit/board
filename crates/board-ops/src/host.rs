@@ -272,8 +272,7 @@ impl Host for Hosted<'_> {
     /// does.
     fn put(&self, lines: &[Value]) -> Result<PutReport, PutError> {
         self.memo.forget();
-        let (board, text) = self.batch_of(lines)?;
-        board.put_batch(&mut text.as_bytes())
+        self.as_plugin()?.put_batch_values(lines)
     }
 
     fn blob_id(&self, bytes: &[u8]) -> ObjectId {
@@ -287,17 +286,16 @@ impl Host for Hosted<'_> {
         code: &ObjectId,
     ) -> Result<PutReport, PutError> {
         self.memo.forget();
-        let (mut board, text) = self.batch_of(lines)?;
+        let mut board = self.as_plugin()?;
         board.mark_traced(crate::PluginTrailer {
             name: name.clone(),
             blob: *code,
         });
-        board.put_batch(&mut text.as_bytes())
+        board.put_batch_values(lines)
     }
 
     fn check(&self, lines: &[Value]) -> Result<(), PutError> {
-        let (board, text) = self.batch_of(lines)?;
-        board.check_batch(&mut text.as_bytes())
+        self.as_plugin()?.check_batch_values(lines)
     }
 
     /// Shares this call's snapshots with a read-only capability, and
