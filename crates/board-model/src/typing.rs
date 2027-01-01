@@ -32,7 +32,7 @@ impl TryFrom<String> for Glob {
 
     fn try_from(text: String) -> Result<Self, String> {
         if text.is_empty() {
-            return Err("a pattern in `paths` is empty".to_owned());
+            return Err("a pattern is empty".to_owned());
         }
         Ok(Self(text))
     }

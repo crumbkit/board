@@ -419,46 +419,68 @@ def list(input):
     changes, warnings = _changes(context)
     return {"changes": changes, "workflows": None, "warnings": warnings}
 
-def _add_target(targets, path):
+def _mounts():
+    """The paths of all mounted boards (not links)."""
+    return [row["path"] for row in board.records(type = "board/mount/v1") if row["body"] == None]
+
+def _mount_of(path, mounts):
+    """The deepest mount path enclosing `path` (or equal to `path`), or None."""
+    best = None
+    for mount in mounts:
+        if path == mount or path.startswith(mount + "/"):
+            if best == None or len(mount) > len(best):
+                best = mount
+    return best
+
+def _add_target(targets, path, mounts):
     norm = _located(path.rstrip("/") or "/")
     if norm not in targets:
         targets.append(norm)
+    mount = _mount_of(norm, mounts)
+    if mount != None and mount not in targets:
+        targets.append(mount)
     return norm
 
-def _resolve_targets(asked):
-    """The normalized target paths for `asked`, including its mount and any
-    context or refs a task record names (and their mounts)."""
-    targets = []
-    first = _add_target(targets, asked)
+def _resolve_tiers(asked):
+    """Normalized target paths grouped in strict priority order:
+    1. `asked` itself and its enclosing mount (if any),
+    2. its explicit `context` targets and their enclosing mounts,
+    3. its `refs` targets and their enclosing mounts as a fallback."""
+    mounts = _mounts()
+    tier_a = []
+    tier_b = []
+    tier_c = []
+    first = _add_target(tier_a, asked, mounts)
     row = _row(first)
     if row != None:
-        if row["board"] not in ("/", None):
-            _add_target(targets, row["board"])
+        if row["board"] not in ("/", None) and row["board"] not in tier_a:
+            tier_a.append(row["board"])
         body = row["body"] if type(row["body"]) == "dict" else {}
-        refs = []
         ctx = body.get("context")
-        if type(ctx) == "string":
-            refs.append(ctx)
-        elif type(ctx) == "list":
-            refs.extend([x for x in ctx if type(x) == "string"])
-        if type(body.get("refs")) == "list":
-            refs.extend([x for x in body["refs"] if type(x) == "string"])
-        for ref in refs:
+        ctx_refs = [ctx] if type(ctx) == "string" else ([x for x in ctx if type(x) == "string"] if type(ctx) == "list" else [])
+        for ref in ctx_refs:
             if ref.startswith("/"):
-                added = _add_target(targets, _here(row, ref))
-                rrow = _row(added)
-                if rrow != None and rrow["board"] not in ("/", None):
-                    _add_target(targets, rrow["board"])
+                _add_target(tier_b, _here(row, ref), mounts)
+        if type(body.get("refs")) == "list":
+            for ref in body["refs"]:
+                if type(ref) == "string" and ref.startswith("/"):
+                    _add_target(tier_c, _here(row, ref), mounts)
         root = "" if row["board"] in ("/", None) else row["board"]
         for out in board.refs(row["path"])["from"]:
-            if not out["link"]:
-                added = _add_target(targets, root + out["target"])
-                rrow = _row(added)
-                if rrow != None and rrow["board"] not in ("/", None):
-                    _add_target(targets, rrow["board"])
-                if out["foreign"] != None and out["foreign"]["at"] != None:
-                    _add_target(targets, out["foreign"]["at"])
-    return targets
+            if out["link"]:
+                continue
+            ptr = out["pointer"]
+            if ptr == "/context" or ptr.startswith("/context/"):
+                bucket = tier_b
+            elif ptr == "/refs" or ptr.startswith("/refs/"):
+                bucket = tier_c
+            else:
+                continue
+            if out["target"].startswith("/"):
+                _add_target(bucket, root + out["target"], mounts)
+            if out["foreign"] != None and out["foreign"]["at"] != None:
+                _add_target(bucket, out["foreign"]["at"], mounts)
+    return [tier for tier in (tier_a, tier_b, tier_c) if tier]
 
 def _applies_match(wf, targets):
     for ref in wf["body"].get("applies_to", []):
@@ -468,6 +490,8 @@ def _applies_match(wf, targets):
     return False
 
 def _in_mount(board_path, targets):
+    if board_path in ("/", None):
+        return False
     return any([t == board_path or t.startswith(board_path + "/") for t in targets])
 
 def _repo_match(wf, targets, allow_default):
@@ -489,22 +513,20 @@ def _resolved(wf, layer, overridden):
         } for step in _steps(wf)],
     }
 
-def _resolve(for_path):
-    targets = _resolve_targets(for_path)
-    stored = sorted([each for each in board.records(type = WORKFLOW) if not _refused(each)], key = lambda r: r["path"])
-    by_path = {each["path"]: each for each in stored}
-    # 1. personal-overlay
-    for wf in stored:
-        if wf["board"] != "/" or wf["body"].get("overrides") == None:
-            continue
-        ref = _located(_here(wf, wf["body"]["overrides"]).rstrip("/") or "/")
-        base = by_path.get(ref)
-        if wf["body"].get("applies_to"):
-            matched = _applies_match(wf, targets)
-        else:
-            matched = base != None and _repo_match(base, targets, True)
-        if matched:
-            return _resolved(wf, "personal-overlay", base["path"] if base != None else ref)
+def _resolve_for_targets(targets, stored, by_path):
+    # 1. personal-overlay (explicit/scoped scope before default-backed override)
+    for allow_default in (False, True):
+        for wf in stored:
+            if wf["board"] != "/" or wf["body"].get("overrides") == None:
+                continue
+            ref = _located(_here(wf, wf["body"]["overrides"]).rstrip("/") or "/")
+            base = by_path.get(ref)
+            if wf["body"].get("applies_to"):
+                matched = not allow_default and _applies_match(wf, targets)
+            else:
+                matched = base != None and _repo_match(base, targets, allow_default)
+            if matched:
+                return _resolved(wf, "personal-overlay", base["path"] if base != None else ref)
     # 2. personal
     for wf in stored:
         if wf["board"] == "/" and wf["body"].get("overrides") == None and _applies_match(wf, targets):
@@ -514,6 +536,16 @@ def _resolve(for_path):
         for wf in stored:
             if wf["board"] not in ("/", None) and _repo_match(wf, targets, allow_default):
                 return _resolved(wf, "repo", None)
+    return None
+
+def _resolve(for_path):
+    tiers = _resolve_tiers(for_path)
+    stored = sorted([each for each in board.records(type = WORKFLOW) if not _refused(each)], key = lambda r: r["path"])
+    by_path = {each["path"]: each for each in stored}
+    for targets in tiers:
+        found = _resolve_for_targets(targets, stored, by_path)
+        if found != None:
+            return found
     # 4. default
     for wf in stored:
         body = wf["body"]

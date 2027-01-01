@@ -131,11 +131,11 @@ def for_path(input):
     rules = []
     for row in valid:
         rule = row["body"]
-        if row["board"] != "/" and row["path"] in suppressed:
+        if row["path"] in suppressed:
+            continue
+        if rule.get("waive", False):
             continue
         if row["board"] == "/" and rule.get("overrides") != None:
-            if rule.get("waive", False):
-                continue
             if rule.get("paths") != None or rule.get("applies_to") != None:
                 matched = _applies(row, rule, asked, names)
             else:

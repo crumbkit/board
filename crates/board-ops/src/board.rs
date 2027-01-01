@@ -402,6 +402,9 @@ impl Board {
 
     /// The `types` that `location`'s board gives its files, overlaid with
     /// this board's matching `under` items when `location` lies under a mount.
+    ///
+    /// When the same commit is mounted at multiple paths, `walk_mounts`
+    /// deduplicates identical commits by their canonical first mount route.
     pub(crate) fn types_for(&self, location: &board_model::Location) -> Arc<Types> {
         let mount = location.mounts().pop();
         self.types_at(&location.board, mount.as_ref().map(LogicalPath::as_str))
@@ -430,6 +433,10 @@ impl Board {
     /// [`Board::types_at`] for `source`, a source in `repository` whose
     /// walk listed `entries`, reading its configuration's blob from them so
     /// that no tree is read again.
+    ///
+    /// `walk_mounts` deduplicates identical commits by their canonical first
+    /// mount route, so `mount` is that route when a commit is mounted more
+    /// than once.
     pub(crate) fn types_listed(
         &self,
         repository: &Repository,

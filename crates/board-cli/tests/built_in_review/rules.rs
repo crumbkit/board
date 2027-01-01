@@ -450,3 +450,83 @@ fn personal_rule_overrides_and_waivers_replace_or_suppress_mounted_rules() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn waive_without_overrides_is_rejected_even_with_requirement_present() {
+    let board = board();
+    board
+        .write("src/lib.rs", "pub fn a() {}\n")
+        .write("README.md", "# Readme\n")
+        .write(
+            "rules/bad-waive.json",
+            &json!({
+                "$type": "rules/rule/v2",
+                "purpose": "Invalid waiver without overrides.",
+                "requirement": "Should still be rejected.",
+                "paths": ["src/*.rs"],
+                "waive": true,
+            })
+            .to_string(),
+        )
+        .write(
+            "rules/wrong-override-type.json",
+            &rule("Wrong target.", &json!({"overrides": "/README.md"})),
+        );
+
+    let checked = board.checked("/rules/");
+    assert_eq!(
+        checked.get("/rules/bad-waive").and_then(Option::as_deref),
+        Some("board::record::invalid"),
+        "{checked:?}"
+    );
+    assert_eq!(
+        checked
+            .get("/rules/wrong-override-type")
+            .and_then(Option::as_deref),
+        Some("board::ref::wrong_type"),
+        "{checked:?}"
+    );
+    assert_eq!(applying(&board, "/src/lib.rs"), Vec::<String>::new());
+}
+
+#[test]
+fn personal_rule_overriding_another_root_rule_suppresses_original_without_duplicates() {
+    let board = board();
+    board
+        .write("src/lib.rs", "pub fn a() {}\n")
+        .write(
+            "rules/base.json",
+            &rule("Base rule.", &json!({"paths": ["src/*.rs"]})),
+        )
+        .write(
+            "rules/override.json",
+            &rule("Override rule.", &json!({"overrides": "/rules/base"})),
+        );
+
+    assert_eq!(
+        board.checked("/rules/"),
+        BTreeMap::from([
+            ("/rules/base".to_owned(), None),
+            ("/rules/override".to_owned(), None),
+        ])
+    );
+
+    let output = board.call("rules.for-path", &["--path", "/src/lib.rs"]);
+    let found = output["rules"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{output}");
+    assert_eq!(found[0]["rule"], "/rules/override");
+    assert_eq!(found[0]["requirement"], "Override rule.");
+
+    // Waiving a root rule suppresses it completely too.
+    board.write(
+        "rules/override.json",
+        &json!({
+            "$type": "rules/rule/v2",
+            "purpose": "Waive base rule.",
+            "overrides": "/rules/base",
+            "waive": true,
+        })
+        .to_string(),
+    );
+    assert_eq!(applying(&board, "/src/lib.rs"), Vec::<String>::new());
+}

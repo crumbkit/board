@@ -569,9 +569,13 @@
       "type": "string"
     },
     "overrides": {
-      "description": "A rule in a mounted board that this personal-board rule replaces or waives.",
+      "description": "A rule that this personal-board rule replaces or waives.",
       "format": "board-ref",
-      "type": "string"
+      "type": "string",
+      "x-board-type": [
+        "rules/rule/v2",
+        "rules/rule/v1"
+      ]
     },
     "owed_by": {
       "description": "For an obligation, what left the work owed: the pull request whose\nmerge owes it, the review report that found it, or the decision that\naccepted it.",
@@ -646,6 +650,21 @@
     "$type",
     "purpose"
   ],
+  "not": {
+    "not": {
+      "required": [
+        "overrides"
+      ]
+    },
+    "properties": {
+      "waive": {
+        "const": true
+      }
+    },
+    "required": [
+      "waive"
+    ]
+  },
   "anyOf": [
     {
       "required": [

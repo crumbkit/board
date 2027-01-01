@@ -560,12 +560,13 @@ fn validate_all(
             let path = record_type.schema_path();
             let schema = match schema_of(facts, &path) {
                 Some(blob) => Some((path, blob, false)),
-                None => match fallback {
+                None if !facts.contains_key(&path) => match fallback {
                     Some((root, overlay)) if overlay.has_type(record_type) => {
                         root_schema(writer, root, kept, &path)?.map(|blob| (path, blob, true))
                     }
                     _ => None,
                 },
+                None => None,
             };
             schemas.insert(record_type.clone(), schema);
         }
