@@ -334,8 +334,8 @@ impl Answering<'_> {
         let walked = (lookup.walked(snapshot, source, physical))
             .map(|entry| entry.blob)
             .or_else(|| {
-                let (_, key) =
-                    (snapshot.kept.iter()).find(|(source, _)| *source == location.board.source)?;
+                let (_, key, _) = (snapshot.kept.iter())
+                    .find(|(source, _, _)| *source == location.board.source)?;
                 let kept = snapshot.decided.kept_blob(key, &location.path);
                 kept.ok().flatten()
             });

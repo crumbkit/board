@@ -216,12 +216,14 @@ impl Board {
     }
 
     /// Zero-walk fast path when `git fsmonitor--daemon`, git metadata, `HEAD`,
-    /// and mount probes all match the kept slot.
+    /// and mount probes all match the kept slot. Any mount work performed
+    /// before falling back is accumulated in `work` so it is never lost.
     fn try_fsmonitor(
         &self,
         writer: &Writer,
         scope: Option<&LogicalPath>,
         need: Need,
+        work: &mut Refreshed,
     ) -> Result<Option<DecidedRun>, RefreshError> {
         let (build, slot, repo) = (self.decision_build(), self.slot_digest(), self.repository());
         if build.is_empty() {
@@ -246,11 +248,10 @@ impl Board {
         {
             return Ok(None);
         }
-        let mut work = Refreshed::default();
         let timed = self.timed("snapshot.mounts");
         let mut idx = Indexing {
             writer,
-            work: &mut work,
+            work,
             board: self,
         };
         let pointers = writer.slot_pointers(&slot)?;
@@ -279,7 +280,9 @@ impl Board {
             source: Source::WorkingTree,
         };
         decided.read_kept(writer, (&board, &slot), need, scope.map(|_| &in_root as _))?;
-        decided.keys.push((Source::WorkingTree, slot));
+        decided
+            .keys
+            .push((Source::WorkingTree, slot, Some(row.key)));
         writer.reach(&root, Some(&slot), None)?;
         let empty = BlobSet::default();
         Ok(Some(self.finish_decide(
@@ -287,7 +290,7 @@ impl Board {
             mounts,
             &empty,
             need,
-            (decided, work, Vec::new()),
+            (decided, *work, Vec::new()),
             None,
         )?))
     }
@@ -345,8 +348,9 @@ impl Board {
         scope: Option<&LogicalPath>,
         need: Need,
     ) -> Run<(CheckReport, Vec<Referenced>, Walked, Keys)> {
+        let mut pre_work = Refreshed::default();
         if need.reads_kept()
-            && let Some(hit) = self.try_fsmonitor(writer, scope, need)?
+            && let Some(hit) = self.try_fsmonitor(writer, scope, need, &mut pre_work)?
         {
             return Ok(hit);
         }
@@ -355,6 +359,7 @@ impl Board {
             Some((t, self.repository().git_stamp()?))
         });
         let mut refresh = self.refresh_lazy(writer)?;
+        refresh.work.add(pre_work);
         let timed = self.timed("snapshot.mounts");
         let mounts = self.repositories().walk_mounts(
             &refresh.entries,

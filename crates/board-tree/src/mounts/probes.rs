@@ -60,8 +60,37 @@ pub(super) struct Stamps {
 }
 
 /// One repository's stamp fields: its canonical path (or `missing`), what
-/// [`repository`] read, and its objects directory when present.
-type Stamped = (Vec<u8>, Vec<Vec<u8>>, Option<PathBuf>);
+/// [`repository`] read, its objects directory when present, whether the
+/// repository or `.git` is genuinely absent (safe to cache
+/// `MountRepoMissing`), and whether `objects/info/alternates` exists (unsafe
+/// to cache `MountCommitMissing`).
+struct Stamped {
+    canonical: Vec<u8>,
+    fields: Vec<Vec<u8>>,
+    objects: Option<PathBuf>,
+    repo_absent: bool,
+    has_alternates: bool,
+}
+
+/// The probe digest together with which negative results are safe to cache
+/// under it.
+struct ProbeStamp {
+    digest: Digest,
+    repo_absent: bool,
+    has_alternates: bool,
+}
+
+impl ProbeStamp {
+    /// Whether `probed` may be cached (or read from cache) under this stamp.
+    fn caches(&self, probed: &Result<Probed, Code>) -> bool {
+        match probed {
+            Ok(_) => true,
+            Err(Code::MountRepoMissing) => self.repo_absent,
+            Err(Code::MountCommitMissing) => !self.has_alternates,
+            Err(_) => false,
+        }
+    }
+}
 
 impl Stamps {
     /// The stamps of a walk from `root`, with the fields every mount
@@ -86,9 +115,15 @@ impl Stamps {
         repositories: &Repositories,
         named: &Path,
         commit: ObjectId,
-    ) -> Option<Digest> {
+    ) -> Option<ProbeStamp> {
         let stamped = self.repositories.entry(named.to_path_buf());
-        let (canonical, fields, objects) = stamped
+        let Stamped {
+            canonical,
+            fields,
+            objects,
+            repo_absent,
+            has_alternates,
+        } = stamped
             .or_insert_with(|| {
                 repositories.count_stamp();
                 repository(named)
@@ -108,7 +143,11 @@ impl Stamps {
         for field in each {
             hasher.field(field);
         }
-        Some(hasher.digest())
+        Some(ProbeStamp {
+            digest: hasher.digest(),
+            repo_absent: *repo_absent,
+            has_alternates: *has_alternates,
+        })
     }
 }
 
@@ -116,7 +155,7 @@ impl Stamps {
 /// the root repository read that is not its own, and of each file those
 /// include under any condition, and the text of each value that came from
 /// no file, such as the environment's. `None` when one cannot be read.
-fn shared(root: &Repository) -> Option<Vec<Vec<u8>>> {
+pub(crate) fn shared(root: &Repository) -> Option<Vec<Vec<u8>>> {
     use gix::config::Source as From;
     let config = root.git().config_snapshot();
     let mut fields = Vec::new();
@@ -155,7 +194,13 @@ fn repository(named: &Path) -> Option<Stamped> {
                 Err(e) if absent(&e) => {
                     let mut stamp = Stamp(Vec::new());
                     stamp.file(&cur.parent()?.canonicalize().ok()?)?;
-                    return Some((b"missing".to_vec(), stamp.0, None));
+                    return Some(Stamped {
+                        canonical: b"missing".to_vec(),
+                        fields: stamp.0,
+                        objects: None,
+                        repo_absent: true,
+                        has_alternates: false,
+                    });
                 }
                 Err(_) => return None,
             }
@@ -163,21 +208,24 @@ fn repository(named: &Path) -> Option<Stamped> {
         return None;
     };
     let mut stamp = Stamp(Vec::new());
-    let (git_dir, common) = stamp.located(&canonical)?;
+    let (git_dir, common, dot_git_absent) = stamp.located(&canonical)?;
     let mut seen = HashSet::new();
     stamp.config(&common.join("config"), &mut seen, 0)?;
     stamp.config(&git_dir.join("config.worktree"), &mut seen, 0)?;
     let objects = common.join("objects");
-    stamp.file(&objects.join("info/alternates"))?;
+    let alternates = objects.join("info/alternates");
+    stamp.file(&alternates)?;
+    let has_alternates = !matches!(fs::symlink_metadata(&alternates), Err(error) if absent(&error));
+    let objects_absent = matches!(fs::symlink_metadata(&objects), Err(error) if absent(&error));
     stamp.file(&objects.join("pack"))?;
     let canonical = canonical.as_os_str().as_encoded_bytes().to_vec();
-    Some((canonical, stamp.0, Some(objects)))
-}
-
-pub(crate) fn stamp_paths(paths: &[PathBuf]) -> Option<String> {
-    let mut stamp = Stamp(Vec::new());
-    paths.iter().try_for_each(|p| stamp.file(p))?;
-    Some(super::keys::hashed(&stamp.0).hex())
+    Some(Stamped {
+        canonical,
+        fields: stamp.0,
+        objects: Some(objects),
+        repo_absent: dot_git_absent && objects_absent,
+        has_alternates,
+    })
 }
 
 /// The stamp of the objects the repository at `named` holds: its pack
@@ -192,7 +240,7 @@ pub(super) fn objects(named: &Path) -> Option<Vec<Vec<u8>>> {
         b"objects".to_vec(),
         canonical.as_os_str().as_encoded_bytes().to_vec(),
     ]);
-    let (_, common) = stamp.located(&canonical)?;
+    let (_, common, _) = stamp.located(&canonical)?;
     let objects = common.join("objects");
     match fs::symlink_metadata(objects.join("info/alternates")) {
         Err(error) if absent(&error) => {}
@@ -212,25 +260,35 @@ fn absent(error: &std::io::Error) -> bool {
 }
 
 /// The fields of a stamp, in the order they were read.
-struct Stamp(Vec<Vec<u8>>);
+pub(crate) struct Stamp(Vec<Vec<u8>>);
 
 impl Stamp {
+    pub(crate) fn new(fields: Vec<Vec<u8>>) -> Self {
+        Self(fields)
+    }
+
+    pub(crate) fn hex(&self) -> String {
+        super::keys::hashed(&self.0).hex()
+    }
+
     /// The git directory and common directory of the repository whose
-    /// canonical path is `canonical`, with what was read to find them. A
-    /// `.git` file names a linked worktree's git directory; a `.git`
-    /// directory is the git directory; with neither, the repository is
-    /// bare.
-    fn located(&mut self, canonical: &Path) -> Option<(PathBuf, PathBuf)> {
+    /// canonical path is `canonical`, with what was read to find them and
+    /// whether `.git` itself is genuinely absent. A `.git` file names a
+    /// linked worktree's git directory; a `.git` directory is the git
+    /// directory; with neither, the repository is bare.
+    fn located(&mut self, canonical: &Path) -> Option<(PathBuf, PathBuf, bool)> {
         let dot_git = canonical.join(".git");
-        let git_dir = match fs::read_to_string(&dot_git) {
+        let (git_dir, dot_git_absent) = match fs::read_to_string(&dot_git) {
             Ok(text) => {
                 self.file(&dot_git)?;
-                canonical.join(text.strip_prefix("gitdir:")?.trim())
+                (canonical.join(text.strip_prefix("gitdir:")?.trim()), false)
             }
-            Err(error) if error.kind() == ErrorKind::IsADirectory => dot_git,
+            Err(error) if error.kind() == ErrorKind::IsADirectory => (dot_git, false),
             Err(error) if absent(&error) => {
+                let really_absent =
+                    matches!(fs::symlink_metadata(&dot_git), Err(err) if absent(&err));
                 self.file(&dot_git)?;
-                canonical.to_path_buf()
+                (canonical.to_path_buf(), really_absent)
             }
             Err(_) => return None,
         };
@@ -244,12 +302,12 @@ impl Stamp {
             Err(_) => return None,
         };
         self.directory(&common)?;
-        Some((git_dir, common))
+        Some((git_dir, common, dot_git_absent))
     }
 
     /// The path and stat of the file at `path`, followed through symlinks:
     /// its size, times, inode, device and mode, or that it is absent.
-    fn file(&mut self, path: &Path) -> Option<()> {
+    pub(crate) fn file(&mut self, path: &Path) -> Option<()> {
         self.0.push(path.as_os_str().as_encoded_bytes().to_vec());
         match fs::metadata(path) {
             Ok(meta) => {
@@ -286,7 +344,12 @@ impl Stamp {
 
     /// The config file at `path`, and each file its `include` and
     /// `includeIf` sections name, under any condition.
-    fn config(&mut self, path: &Path, seen: &mut HashSet<PathBuf>, depth: usize) -> Option<()> {
+    pub(crate) fn config(
+        &mut self,
+        path: &Path,
+        seen: &mut HashSet<PathBuf>,
+        depth: usize,
+    ) -> Option<()> {
         if depth > MAX_INCLUDES || !seen.insert(path.to_path_buf()) {
             return Some(());
         }
@@ -375,7 +438,9 @@ impl<F> Reached<F> {
                 let stamps = stamps.as_deref_mut();
                 let stamp = (named.zip(stamps))
                     .and_then(|(named, stamps)| stamps.stamp(repositories, &named, mount.commit));
-                let kept = stamp.as_ref().and_then(|stamp| cache.probe(stamp));
+                let kept = stamp
+                    .as_ref()
+                    .and_then(|s| cache.probe(&s.digest).filter(|probed| s.caches(probed)));
                 (stamp, kept)
             })
             .collect();
@@ -390,12 +455,8 @@ impl<F> Reached<F> {
                 (Ok(route), Some(kept)) => kept.map(|probed| (route, probed)),
                 (Ok(route), None) => {
                     let probed = opened(repositories, from, &mount);
-                    let ok = matches!(
-                        &probed,
-                        Ok(_) | Err(Code::MountRepoMissing | Code::MountCommitMissing)
-                    );
-                    if let Some(stamp) = stamp.as_ref().filter(|_| ok) {
-                        cache.put_probe(stamp, &probed)?;
+                    if let Some(stamp) = stamp.as_ref().filter(|s| s.caches(&probed)) {
+                        cache.put_probe(&stamp.digest, &probed)?;
                     }
                     probed.map(|probed| (route, probed))
                 }

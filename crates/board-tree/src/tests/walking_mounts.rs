@@ -667,3 +667,97 @@ fn negative_probe_caches_missing_repo_and_invalidates_when_repo_appears() {
     );
     assert_eq!(third.points[0].target, Ok(commit));
 }
+
+#[test]
+fn negative_probe_does_not_cache_missing_commit_when_alternates_exist() {
+    let alternate = Scenario::new();
+    let _alt_init = alternate.commit(&[("alt.json", "{}")]);
+    let library = Scenario::new();
+    let _lib_init = library.commit(&[("a.json", "{}")]);
+    let alt_objects = format!("{}/.git/objects\n", alternate.path());
+    library.write(".git/objects/info/alternates", Item::File(&alt_objects));
+
+    let other = Scenario::new();
+    let missing_commit = other.commit(&[("p.json", "{}")]);
+    let board = Scenario::new();
+    board.write(
+        "m.json",
+        Item::File(&mount_of(&library.path(), missing_commit)),
+    );
+    let mut cache = Memory {
+        kept: true,
+        ..Memory::default()
+    };
+
+    let (first, _, opened_first) = walk_twice_mounted(&board, &mut cache);
+    assert_eq!(opened_first, 1);
+    assert_eq!(first.points[0].target, Err(Code::MountCommitMissing));
+    assert!(
+        cache.probes.is_empty(),
+        "MountCommitMissing must not be cached when objects/info/alternates exists"
+    );
+
+    let (second, _, opened_second) = walk_twice_mounted(&board, &mut cache);
+    assert_eq!(
+        opened_second, 1,
+        "re-opened instead of returning stale miss"
+    );
+    assert_eq!(second.points[0].target, Err(Code::MountCommitMissing));
+
+    // Fetch missing_commit into the alternate store ONLY; library's own
+    // objects/pack and objects/info/alternates do not change.
+    let status = std::process::Command::new("git")
+        .args([
+            "-C",
+            &alternate.path(),
+            "fetch",
+            "-q",
+            &other.path(),
+            "HEAD",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let (third, _, opened_third) = walk_twice_mounted(&board, &mut cache);
+    assert_eq!(opened_third, 1);
+    assert_eq!(
+        third.points[0].target,
+        Ok(missing_commit),
+        "commit fetched into alternate store is found immediately"
+    );
+}
+
+#[test]
+fn negative_probe_does_not_cache_missing_repo_when_dot_git_exists_without_head() {
+    let library = Scenario::new();
+    let commit = library.commit(&[("p.json", "{}")]);
+    let head_path = library.workdir().join(".git/HEAD");
+    let head_bytes = std::fs::read(&head_path).unwrap();
+    std::fs::remove_file(&head_path).unwrap();
+
+    let board = Scenario::new();
+    board.write("m.json", Item::File(&mount_of(&library.path(), commit)));
+    let mut cache = Memory {
+        kept: true,
+        ..Memory::default()
+    };
+
+    let (first, _, _) = walk_twice_mounted(&board, &mut cache);
+    assert_eq!(first.points[0].target, Err(Code::MountRepoMissing));
+    assert!(
+        cache.probes.is_empty(),
+        "MountRepoMissing must not be cached when .git already exists"
+    );
+
+    // Restore .git/HEAD without touching .git/config or .git's inode.
+    std::fs::write(&head_path, head_bytes).unwrap();
+
+    let (second, _, opened_second) = walk_twice_mounted(&board, &mut cache);
+    assert_eq!(opened_second, 1);
+    assert_eq!(
+        second.points[0].target,
+        Ok(commit),
+        "repo becomes readable once .git/HEAD is restored"
+    );
+}

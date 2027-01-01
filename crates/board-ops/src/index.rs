@@ -54,6 +54,24 @@ pub struct Refreshed {
     pub decided: usize,
 }
 
+impl Refreshed {
+    /// Adds the work done in an earlier phase of the same run into `self`.
+    pub(crate) fn add(&mut self, other: Self) {
+        self.trees += other.trees;
+        self.hashed += other.hashed;
+        self.parsed += other.parsed;
+        self.compiled += other.compiled;
+        self.validated += other.validated;
+        self.wrote |= other.wrote;
+        self.pruned += other.pruned;
+        self.pointers_read += other.pointers_read;
+        self.repositories += other.repositories;
+        self.kept += other.kept;
+        self.walked += other.walked;
+        self.decided += other.decided;
+    }
+}
+
 /// What this refresh learnt from the blobs it read in full, so it need not
 /// read or compile them again.
 #[derive(Default)]

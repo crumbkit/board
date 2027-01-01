@@ -24,7 +24,7 @@ mod probes;
 pub use choice::Choice;
 use keys::{Listing, Probe};
 pub use probes::Probed;
-pub(crate) use probes::stamp_paths;
+pub(crate) use probes::{Stamp, shared as shared_config_stamp};
 
 /// What a cache, such as the index, holds about trees and blobs, so a walk
 /// through mounts reads only what it does not hold.

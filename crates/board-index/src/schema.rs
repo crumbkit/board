@@ -376,7 +376,7 @@ macro_rules! group {
 /// this run used it, and a pointer list unless this run reached it or read
 /// it as the working tree's. A table deleted with another, such as `links`
 /// with `blobs`, has a step of its own for rows the other no longer names.
-pub(crate) const GROUPS: [Group; 14] = [
+pub(crate) const GROUPS: [Group; 15] = [
     group!("trees", "trees", "tree", kept: &[KEPT_TREES], [
         "DELETE FROM main.trees WHERE tree BETWEEN ?1 AND ?2 AND tree NOT IN temp.kept",
     ]),
@@ -432,6 +432,10 @@ pub(crate) const GROUPS: [Group; 14] = [
     ]),
     group!("inputs", "inputs", "slot", kept: &[], [
         concat!("DELETE FROM main.inputs WHERE slot BETWEEN ?1 AND ?2 AND slot NOT IN ",
+            "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
+    ]),
+    group!("fsmonitor", "fsmonitor", "slot", kept: &[], [
+        concat!("DELETE FROM main.fsmonitor WHERE slot BETWEEN ?1 AND ?2 AND slot NOT IN ",
             "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
     ]),
     group!("pointers", "pointers", "scan", kept: &[], [

@@ -467,38 +467,40 @@ fn ls_fallback(
     prefix: &str,
     checked: &mut HashMap<(Source, String), (Kind, Status)>,
 ) -> Result<Vec<board_tree::Entry>, ReadError> {
-    if let Some((_, key)) =
-        (snapshot.kept.iter()).find(|(source, _)| *source == location.board.source)
+    if let Some((_, key, expected_slot_key)) =
+        (snapshot.kept.iter()).find(|(source, _, _)| *source == location.board.source)
     {
         let (start, end) = match location.object {
             Object::Blob(_) => (location.path.as_str(), format!("{}\0", location.path)),
             Object::Directory if prefix.is_empty() => ("", "\u{10ffff}".to_owned()),
             Object::Directory => (prefix, format!("{}0", location.path)),
         };
-        let rows = snapshot
+        if let Some(rows) = snapshot
             .decided
-            .kept_under(key, start, &end)
+            .kept_under(key, expected_slot_key.as_deref(), start, &end)
             .map_err(|source| ReadError::Check {
                 source: source.into(),
-            })?;
-        return Ok(rows
-            .into_iter()
-            .map(|(path, logical, kind, code)| {
-                let status = code.map_or(Status::Ok, Status::Degraded);
-                checked
-                    .entry((location.board.source.clone(), path.clone()))
-                    .or_insert((kind, status));
-                board_tree::Entry {
-                    path,
-                    logical,
-                    blob: None,
-                    status,
-                    stat: None,
-                    size: None,
-                    link: None,
-                }
-            })
-            .collect());
+            })?
+        {
+            return Ok(rows
+                .into_iter()
+                .map(|(path, logical, kind, code)| {
+                    let status = code.map_or(Status::Ok, Status::Degraded);
+                    checked
+                        .entry((location.board.source.clone(), path.clone()))
+                        .or_insert((kind, status));
+                    board_tree::Entry {
+                        path,
+                        logical,
+                        blob: None,
+                        status,
+                        stat: None,
+                        size: None,
+                        link: None,
+                    }
+                })
+                .collect());
+        }
     }
     let scope = match location.object {
         Object::Directory => location.path.as_str(),

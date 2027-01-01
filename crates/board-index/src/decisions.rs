@@ -170,16 +170,33 @@ impl Writer {
         for row in stmt.query_map([slot.hex()], |r| {
             let (p, l, b, c): (String, Option<String>, Option<String>, Option<String>) =
                 (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
-            let ok = c.as_deref().and_then(Code::parse) != Some(Code::PathCaseCollision);
+            let walk_degraded = c.as_deref().is_some_and(|text| {
+                matches!(
+                    Code::parse(text),
+                    None | Some(
+                        Code::PathShadowed
+                            | Code::PathCaseCollision
+                            | Code::PathMalformed
+                            | Code::RepoUnreadable
+                            | Code::RepoSubmodule
+                            | Code::SymlinkOutside
+                            | Code::SymlinkLoop
+                            | Code::SymlinkDangling
+                    )
+                )
+            });
             let parsed = l
                 .and_then(|s| s.parse().ok())
                 .zip(b.and_then(|s| ObjectId::from_hex(&s)));
-            Ok(ok.then_some(parsed).flatten().map(|(logical, blob)| Held {
-                path: p,
-                logical,
-                blob,
-                mount: None,
-            }))
+            Ok((!walk_degraded)
+                .then_some(parsed)
+                .flatten()
+                .map(|(logical, blob)| Held {
+                    path: p,
+                    logical,
+                    blob,
+                    mount: None,
+                }))
         })? {
             out.extend(row?);
         }
