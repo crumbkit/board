@@ -1793,3 +1793,30 @@ fn workflow_resolve_handles_non_record_mount_paths_strict_tiers_and_scoped_overl
     assert_eq!(fallback["source_layer"], "personal-overlay");
     assert_eq!(fallback["overridden"], "/repos/foo/workflows/default-wf");
 }
+
+#[test]
+fn workflow_resolve_ignores_eval_fixtures_and_prefers_workflows_dir() {
+    let board = Board::new(&["workflow"]);
+    board
+        .write("skills/real/SKILL.md", "# Real\n")
+        .write("skills/eval/SKILL.md", "# Eval\n")
+        .write(
+            "evals/my-eval/evidence/old.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Old Eval Fixture", "default": true, "applies_to": ["/repos/foo"], "skill": "/skills/eval/SKILL.md"}"#,
+        )
+        .write(
+            "custom/a-stray.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Stray", "default": true, "skill": "/skills/eval/SKILL.md"}"#,
+        )
+        .write(
+            "workflows/change.json",
+            r#"{"$type": "workflow/workflow/v1", "title": "Change", "default": true, "skill": "/skills/real/SKILL.md"}"#,
+        )
+        .write("tasks/work.md", &task("Work", ""));
+
+    // Eval fixtures under /evals/ must never hijack resolution, and canonical
+    // /workflows/ records must beat stray workflow records elsewhere.
+    let resolved = board.call("workflow.resolve", &["--for", "/tasks/work.md"]);
+    assert_eq!(resolved["workflow"], "/workflows/change");
+    assert_eq!(resolved["source_layer"], "default");
+}

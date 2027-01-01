@@ -342,3 +342,79 @@ fn real_projects_plugin_runs_end_to_end_as_user_global_plugin() {
     ));
     assert_eq!(checked["data"], json!([]));
 }
+
+#[test]
+fn board_locate_exposes_mounted_commit_and_null_in_worktree() {
+    let mounted = Scenario::board();
+    mounted.write_and_commit("README.md", "# Mounted\n", "add readme");
+    let commit = String::from_utf8(
+        std::process::Command::new("git")
+            .args([
+                "-C",
+                &mounted.workdir().to_string_lossy(),
+                "rev-parse",
+                "HEAD",
+            ])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let commit = commit.trim().to_owned();
+
+    let root = Scenario::board();
+    root.identified();
+    root.write_and_commit(
+        "repos/mounted.json",
+        &json!({
+            "$type": "board/mount/v1",
+            "repo": mounted.workdir().to_string_lossy(),
+            "commit": commit,
+        })
+        .to_string(),
+        "mount repo",
+    );
+    root.write_and_commit("notes/local.md", "# Local\n", "add local");
+
+    let user_dir = tempfile::tempdir().unwrap();
+    write_file(
+        &user_dir.path().join("probe/plugin.json"),
+        &json!({
+            "$type": "board/plugin-manifest/v1",
+            "name": "probe",
+            "capabilities": [{"name": "run"}]
+        })
+        .to_string(),
+    );
+    write_file(
+        &user_dir.path().join("probe/main.star"),
+        concat!(
+            "def run(_):\n",
+            "    local_loc, _ = board.locate('/notes/local.md')\n",
+            "    mount_loc, _ = board.locate('/repos/mounted/README.md')\n",
+            "    missing_loc, _ = board.locate('/repos/mounted/_', missing = True)\n",
+            "    return {\n",
+            "        'local_commit': local_loc['commit'],\n",
+            "        'mount_commit': mount_loc['commit'],\n",
+            "        'missing_commit': missing_loc['commit'],\n",
+            "    }\n",
+        ),
+    );
+
+    let env = env_plugins_dir(user_dir.path());
+    json_out(&run_cli(
+        root.workdir(),
+        BuiltIn::default(),
+        env.clone(),
+        &["plugin", "enable", "probe", "--json"],
+    ));
+    let out = json_out(&run_cli(
+        root.workdir(),
+        BuiltIn::default(),
+        env,
+        &["probe", "run", "--json"],
+    ));
+    assert_eq!(out["data"]["output"]["local_commit"], Value::Null);
+    assert_eq!(out["data"]["output"]["mount_commit"], json!(commit));
+    assert_eq!(out["data"]["output"]["missing_commit"], json!(commit));
+}
