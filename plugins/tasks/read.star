@@ -61,15 +61,22 @@ def placed(mount, path):
     board at `mount`, where a task is."""
     return mount != None and path.endswith(".md") and "/tasks/" in path[0 if mount == "/" else len(mount):]
 
-def scan():
-    """The records of a task type in this board and its mounts, by path, as
-    the rows `board.records` gives: in `rows` each that Board reads whole,
-    and in `broken` the others; and in `pointers` what `pointers` gives."""
-    found = struct(rows = {}, broken = {}, pointers = pointers())
-    for kind in TASKS:
-        for row in board.records(type = kind):
-            kept = found.rows if whole(row["degraded"]) and type(row["body"]) == "dict" else found.broken
-            kept[row["path"]] = row
+def scan(repo = None, under = None):
+    """The records of a task type in this board and its mounts (or scoped to
+    `repo`/`under`), by path, as the rows `board.records` gives: in `rows`
+    each that Board reads whole, and in `broken` the others; and in `pointers`
+    what `pointers` gives (loaded lazily for a scoped scan)."""
+    scoped = repo != None or under != None
+    found = struct(
+        rows = {},
+        broken = {},
+        pointers = None if scoped else pointers(),
+        scoped = scoped,
+        repo = repo,
+    )
+    for row in board.records(type = TASKS, under = under, repo = repo):
+        kept = found.rows if whole(row["degraded"]) and type(row["body"]) == "dict" else found.broken
+        kept[row["path"]] = row
     return found
 
 def unreadable(codes):
@@ -83,6 +90,51 @@ def unreadable(codes):
 # The folders that plugin code never reads.
 HIDDEN = [".board", "effects", "orders"]
 
+def _pointers_of(scanned, looked):
+    if scanned.pointers != None:
+        return scanned.pointers
+    if "value" not in looked.pointers:
+        looked.pointers["value"] = pointers(repo = "worktree" if scanned.repo == "worktree" else None)
+    return looked.pointers["value"]
+
+def _task_at(path, looked):
+    if path not in looked.extra:
+        matched = None
+        for row in board.records(paths = [path]):
+            if row["type"] in TASKS and whole(row["degraded"]) and type(row["body"]) == "dict":
+                matched = row
+                break
+        looked.extra[path] = matched
+    return looked.extra[path]
+
+def _prefetch_missing(scanned, roots):
+    """For a scoped scan, fetches direct cross-repo `after`/`parent` targets
+    in one batched query so `resolved` avoids calling `board.refs` on them."""
+    if not scanned.scoped:
+        return {}
+    rows = scanned.rows
+    missing = {}
+    for path, row in rows.items():
+        if row["board"] not in roots or not placed(row["board"], path):
+            continue
+        body = row["body"]
+        if wrong(body):
+            continue
+        refs = list(body.get("after") or [])
+        if body.get("parent") != None:
+            refs.append(body["parent"])
+        for stored in refs:
+            target = logical(row["board"], stored)
+            if target not in rows and not any([part in HIDDEN for part in target.lower().split("/")]):
+                missing[target] = True
+    if not missing:
+        return {}
+    extra = {}
+    for row in board.records(paths = sorted(missing)):
+        if row["type"] in TASKS and whole(row["degraded"]) and type(row["body"]) == "dict":
+            extra[row["path"]] = row
+    return extra
+
 def resolved(scanned, row, stored, looked):
     """The task that the task of `row` names as `stored`: its row, or None
     when the path holds no task this plugin reads. A path outside the rows
@@ -90,11 +142,16 @@ def resolved(scanned, row, stored, looked):
     path = logical(row["board"], stored)
     if path in scanned.rows:
         return scanned.rows[path]
+    if path in looked.extra:
+        return looked.extra[path]
     if any([part in HIDDEN for part in path.lower().split("/")]) or not leads(scanned, row, path, stored, looked):
         return None
     if path not in looked.found:
         held = board.get(path)
-        looked.found[path] = scanned.rows.get(held["path"]) if held != None else None
+        target = scanned.rows.get(held["path"]) if held != None else None
+        if target == None and held != None and scanned.scoped:
+            target = _task_at(held["path"], looked)
+        looked.found[path] = target
     return looked.found[path]
 
 def leads(scanned, row, path, stored, looked):
@@ -108,12 +165,13 @@ def leads(scanned, row, path, stored, looked):
     listing."""
     if not path.startswith("/") or any([part in ("", ".", "..") for part in path.split("/")[1:]]):
         return False
+    ptrs = _pointers_of(scanned, looked)
     at = path
     for _ in range(path.count("/")):
-        if at in scanned.pointers:
+        if at in ptrs:
             break
         at = at.rpartition("/")[0]
-    through = scanned.pointers.get(at)
+    through = ptrs.get(at)
     if through == None or through["degraded"] != None:
         return False
     if at == path:
@@ -148,7 +206,7 @@ def grow(scanned, roots):
         for path, row in scanned.broken.items()
         if row["board"] in roots and placed(row["board"], path)
     }
-    looked = struct(found = {}, refs = {}, boards = {})
+    looked = struct(found = {}, refs = {}, boards = {}, pointers = {}, extra = _prefetch_missing(scanned, roots))
     for path in sorted(rows):
         row = rows[path]
         body = row["body"]

@@ -420,7 +420,7 @@ fn a_word_with_a_quote_matches_a_title_whose_json_escapes_the_quote() {
 fn a_filter_s_condition_comes_before_any_word_s_in_the_statement() {
     let sql = statement("budget type:task").sql(None, None);
     let condition = &sql[sql.find("FROM c WHERE ").unwrap()..];
-    let filter = condition.find("substr(k, 1,").unwrap();
+    let filter = condition.find("(k >= ").unwrap();
     let word = condition.find(" LIKE ").unwrap();
     assert!(filter < word, "{sql}");
 }

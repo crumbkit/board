@@ -111,18 +111,6 @@ pub(crate) fn plain<'f>(sources: impl IntoIterator<Item = &'f Facts>) -> BlobSet
         .collect()
 }
 
-/// The blobs whose `stored` facts say they hold no pointer, so a walk need
-/// not read them to learn whether they hide a directory.
-fn plain_stored(stored: &StoredFacts) -> BlobSet {
-    stored
-        .iter()
-        .filter(|((_, reading), fact)| {
-            board_model::holds_no_pointer(reading.role, fact.kind, fact.code)
-        })
-        .map(|((blob, _), _)| *blob)
-        .collect()
-}
-
 /// What a refresh found, for a snapshot to decide each entry's status.
 #[derive(Debug)]
 pub(crate) struct Refresh {
@@ -131,8 +119,11 @@ pub(crate) struct Refresh {
     pub(crate) listings: Listings,
     /// The fact for each entry that has one, by physical path, without
     /// its validation, which [`validated`] adds. An entry that changed
-    /// after the walk or could not be read has none.
+    /// after the walk or could not be read has none. When `facts_loaded` is
+    /// false, this holds only the working tree's valid pointer entries.
     pub(crate) facts: Facts,
+    /// Whether `facts` holds every entry's fact rather than pointers alone.
+    pub(crate) facts_loaded: bool,
     /// What the refresh learnt from the blobs it read in full, for
     /// [`validated`].
     pub(crate) kept: Kept,
@@ -146,29 +137,9 @@ impl Board {
     /// blob fact it does not yet hold. Validations wait for [`validated`],
     /// which a run that reads a kept decision never needs.
     pub(crate) fn refresh(&self, writer: &Writer) -> Result<Refresh, RefreshError> {
-        let _timed = self.timed("index.refresh");
-        let mut work = Refreshed::default();
-        let mut kept = Kept::new(self.built_in_names().to_vec());
-        let (entries, listings) = self.walk(writer, &mut work, &mut kept)?;
-        let timed = self.timed("index.refresh.facts");
-        let source = &Source::WorkingTree;
-        let facts = facts(
-            writer,
-            (self.repository(), source, &self.config().types),
-            &entries,
-            &mut work,
-            &mut kept,
-        )?;
-        drop(timed);
-        let head = self.repository().head_tree()?;
-        Ok(Refresh {
-            entries,
-            listings,
-            facts,
-            kept,
-            head,
-            work,
-        })
+        let mut refresh = self.refresh_lazy(writer)?;
+        self.ensure_facts(writer, &mut refresh)?;
+        Ok(refresh)
     }
 
     /// Adds the trees beneath `root`, the tree `HEAD` names, that the index
@@ -217,10 +188,10 @@ impl Board {
         kept: &mut Kept,
     ) -> Result<(Vec<Entry>, Listings), RefreshError> {
         let timed = self.timed("index.refresh.load");
-        let mut worktree = writer.worktree()?;
-        kept.stored = self.loaded(worktree.take_facts());
-        let plain = plain_stored(&kept.stored);
+        let mut worktree = writer.worktree_rows()?;
+        self.notice_building(worktree.is_empty() || !writer.has_blobs()?);
         let directories = writer.directories()?;
+        let plain = lazy::plain_beside_dirs(writer, &worktree, &directories)?;
         drop(timed);
         let timed = self.timed("index.refresh.walk");
         let types = &self.config().types;
@@ -734,6 +705,7 @@ impl RefreshError {
 }
 
 mod built_in;
+mod lazy;
 #[cfg(test)]
 mod tests;
 mod transaction;

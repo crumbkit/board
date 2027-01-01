@@ -38,6 +38,12 @@ pub(crate) struct EntriesQuery<'a> {
 
 /// The SQL that selects indexed entries for `board.entries`, in path order.
 pub(crate) fn entries_sql(query: &EntriesQuery<'_>) -> String {
+    if let Some(under) = query.under
+        && !query.recursive
+        && under.trim_end_matches('/').is_empty()
+    {
+        return root_entries_sql(query);
+    }
     let mut sql = if query.text {
         "SELECT e.logical, e.path, e.size, t.body FROM entries e \
          LEFT JOIN texts t ON t.blob = e.blob WHERE e.logical IS NOT NULL"
@@ -59,13 +65,57 @@ pub(crate) fn entries_sql(query: &EntriesQuery<'_>) -> String {
                 " AND e.logical NOT GLOB {}",
                 literal(&format!("{folder}/*/*"))
             );
-            if folder.is_empty() {
-                sql.push_str(" AND instr(e.path, '/') = 0");
-            }
         }
     }
     if let Some(glob) = query.glob {
         let _ = write!(sql, " AND e.logical GLOB {}", literal(glob));
+    }
+    sql.push_str(" ORDER BY e.logical");
+    sql
+}
+
+/// Non-recursive root listing via B-tree skip-scan on the working tree's
+/// `main.decided` rows (and `temp.fresh`), skipping every subdirectory in one
+/// seek instead of scanning all decided entries across mounted boards.
+fn root_entries_sql(query: &EntriesQuery<'_>) -> String {
+    let mut sql = String::from(
+        "WITH RECURSIVE _rk(k) AS (\
+         SELECT key FROM temp.reached WHERE source = 'worktree' AND key IS NOT NULL\
+         ), _skip(p) AS (\
+         SELECT (SELECT min(path) FROM main.decided WHERE key = _rk.k) FROM _rk \
+         UNION ALL \
+         SELECT CASE \
+         WHEN instr(_skip.p, '/') > 0 THEN (\
+         SELECT min(d.path) FROM main.decided AS d \
+         WHERE d.key = _rk.k AND d.path >= substr(_skip.p, 1, instr(_skip.p, '/') - 1) || '0'\
+         ) ELSE (\
+         SELECT min(d.path) FROM main.decided AS d \
+         WHERE d.key = _rk.k AND d.path > _skip.p\
+         ) END \
+         FROM _skip CROSS JOIN _rk WHERE _skip.p IS NOT NULL\
+         ), _root AS (\
+         SELECT d.logical, d.path, d.size, d.blob \
+         FROM _skip CROSS JOIN _rk \
+         JOIN main.decided AS d ON d.key = _rk.k AND d.path = _skip.p \
+         WHERE _skip.p IS NOT NULL AND instr(_skip.p, '/') = 0 \
+         AND d.logical IS NOT NULL AND d.logical GLOB '/*' AND d.logical NOT GLOB '/*/*' \
+         UNION ALL \
+         SELECT f.logical, f.path, f.size, f.blob \
+         FROM temp.fresh AS f \
+         WHERE f.source = 'worktree' AND f.logical IS NOT NULL \
+         AND f.logical GLOB '/*' AND f.logical NOT GLOB '/*/*' AND instr(f.path, '/') = 0\
+         ) ",
+    );
+    if query.text {
+        sql.push_str(
+            "SELECT e.logical, e.path, e.size, t.body FROM _root AS e \
+             LEFT JOIN texts t ON t.blob = e.blob",
+        );
+    } else {
+        sql.push_str("SELECT e.logical, e.path, e.size FROM _root AS e");
+    }
+    if let Some(glob) = query.glob {
+        let _ = write!(sql, " WHERE e.logical GLOB {}", literal(glob));
     }
     sql.push_str(" ORDER BY e.logical");
     sql

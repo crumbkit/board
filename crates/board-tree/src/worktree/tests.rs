@@ -54,3 +54,33 @@ fn a_name_is_found_in_the_entries_given_even_when_they_are_not_the_listing() {
         assert_eq!(found.name, b"a.json");
     }
 }
+
+#[test]
+fn hash_seen_directories_matches_seen_directories_order() {
+    let scenario = board_scenario::Scenario::new();
+    let empty = board_scenario::Item::File("");
+    scenario
+        .write("a/b/c.md", empty)
+        .write("a-b/x.md", empty)
+        .write("a.b/x.md", empty)
+        .write("a_b/x.md", empty)
+        .write("b/x.md", empty);
+    let repository = Repository::open(scenario.workdir()).unwrap();
+    let (_, listings) = repository
+        .walk_working_tree(
+            (&mut |_, _| None, &Directories::new(), &BlobSet::default()),
+            &|_, _| (),
+            &mut |()| Ok::<(), GitError>(()),
+        )
+        .unwrap();
+    let mut from_vec = board_model::FieldHasher::default();
+    let seen = listings.seen_directories();
+    from_vec.field(&(seen.len() as u64).to_le_bytes());
+    for (path, submodule) in &seen {
+        from_vec.field(path.as_os_str().as_encoded_bytes());
+        from_vec.field(&[u8::from(*submodule)]);
+    }
+    let mut streamed = board_model::FieldHasher::default();
+    listings.hash_seen_directories(&mut streamed);
+    assert_eq!(streamed.digest(), from_vec.digest());
+}

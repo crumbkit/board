@@ -29,8 +29,7 @@ use board_tree::{
 use crate::board::Board;
 use crate::check::{CheckError, CheckReport};
 use crate::index::{
-    Facts, Kept, Refresh, RefreshError, Refreshed, Run, Validating, facts, plain, unvalidated,
-    validated,
+    Facts, Kept, RefreshError, Refreshed, Run, Validating, facts, plain, unvalidated, validated,
 };
 
 mod decide;
@@ -206,7 +205,7 @@ impl Board {
     pub fn mounted_repositories(&self, cache: Option<&Path>) -> Result<Vec<PathBuf>, RefreshError> {
         let index = self.index(cache)?;
         let (mounted, _, _) = self.transact(index, |writer| {
-            let refresh = self.refresh(writer)?;
+            let refresh = self.refresh_lazy(writer)?;
             let is_pointer = |path: &str| Indexing::is_pointer(&refresh.facts, path);
             let mounted = (self.repositories()).mounted_repositories(&refresh.entries, &is_pointer);
             Ok((mounted, Vec::new()))
@@ -223,21 +222,14 @@ impl Board {
         scope: Option<&LogicalPath>,
         need: Need,
     ) -> Run<(CheckReport, Vec<Referenced>, Walked, Keys)> {
-        let Refresh {
-            entries,
-            listings,
-            mut facts,
-            kept,
-            head,
-            mut work,
-        } = self.refresh(writer)?;
+        let mut refresh = self.refresh_lazy(writer)?;
         let timed = self.timed("snapshot.mounts");
         let mounts = self.repositories().walk_mounts(
-            &entries,
-            &facts,
+            &refresh.entries,
+            &refresh.facts,
             &mut Indexing {
                 writer,
-                work: &mut work,
+                work: &mut refresh.work,
                 board: self,
             },
             (&self.decision_build(), need.reads_kept()),
@@ -250,65 +242,74 @@ impl Board {
         let _timed = self.timed("snapshot.decide");
         // A scoped run computes the slot as an unscoped one does, since the
         // key holds every entry and every mount however far its walk went.
-        let slotted = self.slotted(writer, &mounts, (&entries, &listings), head)?;
+        let slotted = self.slotted(
+            writer,
+            &mounts,
+            (&refresh.entries, &refresh.listings),
+            refresh.head,
+            need.reads_kept(),
+        )?;
         let held = slotted.as_ref().is_some_and(Slotted::held);
-        let mut decided = Decisions::default();
-        let root = Source::WorkingTree;
-        let scopes = &mounts.scopes;
+        let unkept_mount =
+            (mounts.sources.iter()).any(|m| m.walked.is_some() && !(need.reads_kept() && m.kept));
+        let need_facts = !(held && need.reads_kept()) || unkept_mount;
+        if need_facts {
+            self.ensure_facts(writer, &mut refresh)?;
+        }
+        let (mut decided, root, scopes) =
+            (Decisions::default(), Source::WorkingTree, &mounts.scopes);
         let in_root = |_: &str, logical: Option<&LogicalPath>| in_scope(scopes, &root, logical);
         let keep: Keep<'_> = scope.map(|_| &in_root as _);
         let (validating, kept) =
             if let Some(slotted) = slotted.as_ref().filter(|_| held && need.reads_kept()) {
-                unvalidated(&kept, &mut work);
+                unvalidated(&refresh.kept, &mut refresh.work);
                 decided.read_kept(writer, (&slotted.board, &slotted.slot), need, keep)?;
                 writer.reach(&root, Some(&slotted.slot), None)?;
-                (None, Some(kept))
+                (None, Some(refresh.kept))
             } else {
-                (Some(Validating::new(self.repository(), kept)), None)
+                (Some(Validating::new(self.repository(), refresh.kept)), None)
             };
-        let mut listings = Some(listings);
-        let walked_facts = mounts
-            .sources
-            .iter()
-            .filter_map(|m| Some(&m.walked.as_ref()?.1));
-        let plain = plain(std::iter::once(&facts).chain(walked_facts));
-        // A run that reads its kept decision leaves the walk's listings to be
-        // freed with the facts, off this thread.
+        let mut listings = Some(refresh.listings);
+        let plain = if need_facts {
+            let walked_facts = (mounts.sources.iter()).filter_map(|m| Some(&m.walked.as_ref()?.1));
+            plain(std::iter::once(&refresh.facts).chain(walked_facts))
+        } else {
+            BlobSet::default()
+        };
         if let Some(mut validating) = validating
             && let Some(listings) = listings.take()
         {
-            let listed = (entries.as_slice(), &mut facts, listings, head);
+            let listed = (
+                refresh.entries.as_slice(),
+                &mut refresh.facts,
+                listings,
+                refresh.head,
+            );
             let read = (writer, &plain, scopes, &mounts.cycles);
-            let into = (&mut decided, &mut work);
-            let deciding = (need, &mut validating);
-            match keep {
-                None => {
-                    self.decide_slotted(read, listed, (slotted.as_ref(), held), deciding, into)?;
-                }
-                Some(keep) => {
-                    self.decide_scoped(read, listed, slotted.as_ref(), deciding, into, keep)?;
-                }
+            let (into, deciding) = ((&mut decided, &mut refresh.work), (need, &mut validating));
+            if let Some(keep) = keep {
+                self.decide_scoped(read, listed, slotted.as_ref(), deciding, into, keep)?;
+            } else {
+                self.decide_slotted(read, listed, (slotted.as_ref(), held), deciding, into)?;
             }
-            validating.finish(&mut work);
+            validating.finish(&mut refresh.work);
         }
         for mounted in &mounts.sources {
             let read = (writer, &plain, scopes, &mounts.cycles);
-            let into = (&mut decided, &mut work);
-            self.decide_source(read, mounted, need, into)?;
+            self.decide_source(read, mounted, need, (&mut decided, &mut refresh.work))?;
         }
         record(&mounts, writer, self.repository())?;
-        // Every source is now stored, so a prune keeps what this run reached.
         if writer.wrote()? {
-            work.pruned = writer.prune_step()?;
+            refresh.work.pruned = writer.prune_step()?;
         }
-        release((listings, facts, kept));
-        work.decided = decided.decided;
+        release((listings, refresh.facts, kept));
+        refresh.work.decided = decided.decided;
         let report = CheckReport {
             entries: decided.checked,
-            work,
+            work: refresh.work,
             ..CheckReport::default()
         };
-        let mut walked = vec![(Source::WorkingTree, entries)];
+        let mut walked = vec![(Source::WorkingTree, refresh.entries)];
         walked.extend(
             (mounts.sources.into_iter())
                 .filter_map(|mounted| Some((Source::Commit(mounted.commit), mounted.walked?.0))),
@@ -325,7 +326,7 @@ impl Board {
     fn worktree_key(
         &self,
         mounts: &Mounts,
-        (entries, seen): (&[Entry], &[(PathBuf, bool)]),
+        (entries, listings): (&[Entry], &Listings),
         head: Option<ObjectId>,
     ) -> Option<(Digest, HashSet<board_tree::Crossing>)> {
         let fields = |fields: &mut FieldHasher| {
@@ -334,11 +335,7 @@ impl Board {
             for entry in entries {
                 listed(entry, fields);
             }
-            fields.field(&(seen.len() as u64).to_le_bytes());
-            for (path, submodule) in seen {
-                fields.field(path.as_os_str().as_encoded_bytes());
-                fields.field(&[u8::from(*submodule)]);
-            }
+            listings.hash_seen_directories(fields);
         };
         mounts.worktree_key(&self.decision_build(), self.repository(), fields)
     }

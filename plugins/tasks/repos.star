@@ -35,11 +35,12 @@ def notes():
             }
     return found
 
-def pointers():
+def pointers(repo = None):
     """The row of each mount and link of this board and of the boards it
-    mounts, by path. A link's `body` is an empty dict and a mount's None. A
-    malformed one, which may be either, has no `type`."""
-    return {row["path"]: row for row in board.records(type = MOUNT)}
+    mounts (or only `repo` when given), by path. A link's `body` is an empty
+    dict and a mount's None. A malformed one, which may be either, has no
+    `type`."""
+    return {row["path"]: row for row in board.records(type = MOUNT, repo = repo)}
 
 def holder(found, path):
     """The root of the repo that holds `path`, `/` when no notes repo does."""

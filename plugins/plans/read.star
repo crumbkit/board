@@ -70,11 +70,10 @@ def fields(row):
 def answers():
     """Every answer, by the source that holds it and the question it names."""
     named = {}
-    for kind in ANSWERS:
-        for row in board.records(type = kind):
-            target = fields(row).get("question")
-            if type(target) == "string":
-                named.setdefault((row["repo"], target), []).append(row)
+    for row in board.records(type = ANSWERS):
+        target = fields(row).get("question")
+        if type(target) == "string":
+            named.setdefault((row["repo"], target), []).append(row)
     return named
 
 def naming(named, question):
@@ -93,15 +92,31 @@ def naming(named, question):
 
 def questions():
     """Every question, by path."""
-    rows = []
-    for kind in QUESTIONS:
-        rows.extend(board.records(type = kind))
-    return sorted(rows, key = lambda row: row["path"])
+    return board.records(type = QUESTIONS)
 
 def unanswered(rows, named):
     """Those of the questions `rows` that are open and that no answer among
     `named` names."""
     return [row for row in rows if fields(row).get("status") == "open" and not naming(named, row)]
+
+def open_unanswered():
+    """Every open question that no answer names, projecting only `question`
+    from answers and `status` from questions before fetching the remaining
+    open questions in full."""
+    answered = {}
+    for row in board.records(type = ANSWERS, fields = ["question"]):
+        target = fields(row).get("question")
+        if type(target) == "string":
+            answered[(row["repo"], target)] = True
+    paths = []
+    for row in board.records(type = QUESTIONS, fields = ["status"]):
+        if fields(row).get("status") != "open":
+            continue
+        path = row["path"]
+        if ("worktree", path) in answered or (row["repo"], path) in answered or (row["repo"], own(row)) in answered:
+            continue
+        paths.append(path)
+    return board.records(type = QUESTIONS, paths = sorted(paths)) if paths else []
 
 def asked_here(rows, context):
     """Those of the questions `rows` that no other board's lead asks, and

@@ -230,9 +230,8 @@ fn opening_a_board_opens_only_its_configuration_and_an_unreadable_one_is_invalid
     let readable = board_beside_large_files();
     readable.write(".board/board.json", Item::File(CONFIG));
     let board = open(&readable);
-    // board.json is hashed when resolution picks it, read to tell whether
-    // it is a pointer, and read for its configuration.
-    assert_eq!(board.repository().files_opened(), 3);
+    // board.json is read once directly without opening any other file.
+    assert_eq!(board.repository().files_opened(), 1);
     let locked = board_beside_large_files();
     if unreadable(&locked, ".board/board.json", CONFIG) {
         let error = Board::open(locked.workdir(), None).unwrap_err();

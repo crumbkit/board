@@ -180,17 +180,16 @@ fn a_records_row_names_the_mount_of_its_board_and_a_row_reached_another_way_name
 
 #[test]
 fn entries_sql_quotes_filters_and_restricts_non_recursive_root_files() {
-    assert_eq!(
-        served::entries_sql(&served::EntriesQuery {
-            under: Some("/"),
-            glob: None,
-            recursive: false,
-            text: false,
-        }),
-        "SELECT e.logical, e.path, e.size FROM entries e WHERE e.logical IS NOT NULL \
-         AND e.logical GLOB '/*' AND e.logical NOT GLOB '/*/*' AND instr(e.path, '/') = 0 \
-         ORDER BY e.logical"
-    );
+    let root = served::entries_sql(&served::EntriesQuery {
+        under: Some("/"),
+        glob: None,
+        recursive: false,
+        text: false,
+    });
+    assert!(root.contains("WITH RECURSIVE _rk(k)"), "{root}");
+    assert!(root.contains("source = 'worktree'"), "{root}");
+    assert!(root.contains("instr(_skip.p, '/') = 0"), "{root}");
+    assert!(root.contains("ORDER BY e.logical"), "{root}");
     assert_eq!(
         served::entries_sql(&served::EntriesQuery {
             under: None,
@@ -212,5 +211,70 @@ fn entries_sql_quotes_filters_and_restricts_non_recursive_root_files() {
         "SELECT e.logical, e.path, e.size FROM entries e WHERE e.logical IS NOT NULL \
          AND likelihood(e.logical GLOB '/docs/*', 0.0001) AND e.logical NOT GLOB '/docs/*/*' \
          ORDER BY e.logical"
+    );
+}
+
+#[test]
+fn records_sql_scoped_projects_fields_and_suppresses_source_drive_when_typed() {
+    let types = [
+        "plans/question/v1".to_owned(),
+        "plans/question/v2".to_owned(),
+    ];
+    let fields = ["status".to_owned(), "a\"b".to_owned(), "trail\\".to_owned()];
+    let sql = served::records_sql_scoped(&served::RecordsQuery {
+        record_type: None,
+        record_types: Some(&types),
+        under: None,
+        glob: None,
+        paths: None,
+        repo: Some("worktree"),
+        fields: Some(&fields),
+    });
+    assert!(
+        sql.contains("json_object('status', json(body -> '$.\"status\"'), 'a\"b', json(body -> '$.\"a\\\"b\"'), 'trail\\', json(body -> '$.\"trail\\\\\"'))"),
+        "{sql}"
+    );
+    assert!(
+        sql.contains(
+            "CASE WHEN json_type(body, '$.\"status\"') IS NULL THEN '$.\"status\"' ELSE '$[0]' END"
+        ),
+        "{sql}"
+    );
+    assert!(
+        sql.contains("AND type IN ('plans/question/v1', 'plans/question/v2')"),
+        "{sql}"
+    );
+    assert!(sql.contains("AND +source = 'worktree'"), "{sql}");
+}
+
+#[test]
+fn served_row_preserves_arbitrary_precision_sentinel_key_as_object() {
+    let row = vec![
+        json!("/a"),
+        json!("test/v1"),
+        json!("worktree"),
+        Value::Null,
+        json!(r#"{"$serde_json::private::Number":"1"}"#),
+        json!("0000"),
+        json!("a.json"),
+    ];
+    let parsed = served::row(&row);
+    assert!(parsed["body"].is_object(), "got: {}", parsed["body"]);
+    assert_eq!(parsed["body"]["$serde_json::private::Number"], json!("1"));
+
+    let non_numeric = vec![
+        json!("/b"),
+        json!("test/v1"),
+        json!("worktree"),
+        Value::Null,
+        json!(r#"{"$serde_json::private::Number":"hello"}"#),
+        json!("0000"),
+        json!("b.json"),
+    ];
+    let parsed = served::row(&non_numeric);
+    assert!(parsed["body"].is_object(), "got: {}", parsed["body"]);
+    assert_eq!(
+        parsed["body"]["$serde_json::private::Number"],
+        json!("hello")
     );
 }

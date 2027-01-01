@@ -2,24 +2,27 @@
 //! thread that walks them.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
-use std::fs;
+use std::collections::HashSet;
 use std::io;
 use std::panic;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use board_model::{LogicalPath, Stat};
-use gix::bstr::ByteSlice;
 
 use crate::address;
 use crate::git::GitError;
 use crate::tree::{Addressing, Folded, RawEntry, Visit};
-use crate::worktree::{Listing, WorkingTree, stat};
+use crate::worktree::{Listing, WorkingTree};
+
+mod cached;
+use cached::raw_in;
+pub use cached::{Directories, DirectoryListing, Item, ItemType};
+pub(super) use cached::{items, raw};
 
 /// One item of a directory as the file system lists it: its name as git
 /// spells it, and what it is.
@@ -31,150 +34,15 @@ pub(crate) struct Raw {
 }
 
 pub(crate) enum RawKind {
-    /// A directory, and whether it holds `.git`.
-    Directory { has_git: bool },
+    /// A directory, whether it holds `.git`, and whether its cached listing
+    /// in `earlier` was already verified unchanged.
+    Directory { has_git: bool, verified: bool },
     /// A file, with its metadata.
     File(Stat),
     /// A symlink, with its metadata and its target, if that can be read.
     Symlink { stat: Stat, target: Option<Vec<u8>> },
     /// An item whose type or metadata cannot be read.
     Unreadable,
-}
-
-/// One item of a directory as `read_dir` gives it, before any `lstat`: its
-/// name as git spells it, and its type, `None` when that cannot be read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Item {
-    pub name: Vec<u8>,
-    pub file_type: Option<ItemType>,
-}
-
-/// What a directory lists an item as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ItemType {
-    Directory,
-    Symlink,
-    File,
-}
-
-impl ItemType {
-    fn of(file_type: fs::FileType) -> Option<Self> {
-        if file_type.is_dir() {
-            Some(Self::Directory)
-        } else if file_type.is_symlink() {
-            Some(Self::Symlink)
-        } else if file_type.is_file() {
-            Some(Self::File)
-        } else {
-            None
-        }
-    }
-}
-
-/// One directory's items as a walk listed them, with the directory's
-/// metadata just before, and when that walk began.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DirectoryListing {
-    pub stat: Stat,
-    pub listed_ns: i64,
-    pub items: Vec<Item>,
-}
-
-/// What a walk listed in each directory, by its path in the working tree.
-pub type Directories = HashMap<PathBuf, DirectoryListing>;
-
-impl DirectoryListing {
-    /// Whether these items are still the directory's, now that its
-    /// metadata is `seen` and the walk began at `now_ns`: the metadata is
-    /// unchanged, this listing [lasts](DirectoryListing::lasts), and the
-    /// walk that listed it began no later than this one.
-    fn holds(&self, seen: &Stat, now_ns: i64) -> bool {
-        self.stat == *seen && self.lasts() && self.listed_ns <= now_ns
-    }
-
-    /// Whether a later walk may trust this listing: as in git's racy-clean
-    /// rule, the directory was modified in an earlier whole second than the
-    /// walk that listed it began, so no change in that second can be
-    /// missing from it.
-    pub fn lasts(&self) -> bool {
-        const SECOND: i64 = 1_000_000_000;
-        self.stat.modified_ns.div_euclid(SECOND) < self.listed_ns.div_euclid(SECOND)
-    }
-}
-
-/// The items of `directory` beneath `root`, sorted by name, leaving out
-/// `.git` at the root and anything that is not a file, directory or
-/// symlink, and how they were listed. When `earlier` holds the directory
-/// and still [holds](DirectoryListing::holds) for the walk begun at `now_ns`, its
-/// items are read from there; otherwise the directory is listed, and the
-/// listing counted in `listings`. `DirEntry::file_type` takes each type
-/// from the listing, and calls `lstat` only where the file system does not
-/// give it (`DT_UNKNOWN`). The directory's own metadata is read first, so a
-/// change while it is listed shows as a change the next time.
-pub(super) fn items(
-    (root, directory): (&Path, &Path),
-    listings: &AtomicUsize,
-    (earlier, now_ns): (&Directories, i64),
-) -> io::Result<(Vec<Item>, Option<DirectoryListing>)> {
-    let absolute = root.join(directory);
-    let seen = fs::symlink_metadata(&absolute)
-        .ok()
-        .map(|found| stat(&found));
-    if let (Some(seen), Some(listed)) = (&seen, earlier.get(directory))
-        && listed.holds(seen, now_ns)
-    {
-        return Ok((listed.items.clone(), Some(listed.clone())));
-    }
-    listings.fetch_add(1, Ordering::Relaxed);
-    let mut items = Vec::new();
-    for item in fs::read_dir(&absolute)? {
-        let item = item?;
-        let name = item.file_name();
-        let file_type = item.file_type().ok().map(ItemType::of);
-        if directory.as_os_str().is_empty() && name == ".git" || file_type == Some(None) {
-            continue;
-        }
-        items.push(Item {
-            name: super::bytes_of(Path::new(&name)).to_vec(),
-            file_type: file_type.flatten(),
-        });
-    }
-    items.sort_by(|a, b| a.name.cmp(&b.name));
-    let listed = seen.map(|stat| DirectoryListing {
-        stat,
-        listed_ns: now_ns,
-        items: items.clone(),
-    });
-    Ok((items, listed))
-}
-
-/// `item` of the directory at `absolute`, with what it is and its metadata.
-pub(super) fn raw(absolute: &Path, item: Item) -> Raw {
-    let path = &absolute.join(super::path_of(item.name.as_bstr()));
-    let kind = match item.file_type {
-        None => RawKind::Unreadable,
-        Some(ItemType::Directory) => RawKind::Directory {
-            has_git: path.join(".git").exists(),
-        },
-        Some(ItemType::Symlink) => match fs::symlink_metadata(path) {
-            Ok(metadata) => RawKind::Symlink {
-                stat: stat(&metadata),
-                target: fs::read_link(path)
-                    .ok()
-                    .map(|target| super::bytes_of(&target).to_vec()),
-            },
-            Err(_) => RawKind::Unreadable,
-        },
-        Some(_) => match fs::metadata(path) {
-            Ok(metadata) => RawKind::File(stat(&metadata)),
-            Err(_) => RawKind::Unreadable,
-        },
-    };
-    Raw {
-        name: item.name,
-        kind,
-        logical: None,
-    }
 }
 
 /// The logical path of `raw` inside the directory at `parent`, guessing its
@@ -192,26 +60,32 @@ fn logical(parent: &LogicalPath, raw: &Raw) -> Option<LogicalPath> {
 
 /// Lists `directory` beneath `root` as [`items`] does, with each item's
 /// metadata, its logical path when `parent` is the directory's, and how it
-/// was listed.
+/// was listed. When `verified` is true, `directory`'s listing in `earlier`
+/// was already verified unchanged while listing its parent.
 pub(super) fn read(
     (root, directory): (&Path, &Path),
     listings: &AtomicUsize,
     earlier: (&Directories, i64),
     parent: Option<&LogicalPath>,
+    verified: bool,
 ) -> io::Result<(Vec<Raw>, Option<DirectoryListing>)> {
     let absolute = root.join(directory);
-    let (items, listed) = items((root, directory), listings, earlier)?;
+    let (items, listed) = if verified && let Some(listed) = earlier.0.get(directory) {
+        (listed.items.clone(), Some(listed.clone()))
+    } else {
+        items((root, directory), listings, earlier)?
+    };
     let raw = items.into_iter().map(|item| {
-        let mut raw = raw(&absolute, item);
+        let mut raw = raw_in(&absolute, directory, item, Some(earlier));
         raw.logical = parent.and_then(|parent| logical(parent, &raw));
         raw
     });
     Ok((raw.collect(), listed))
 }
 
-/// A directory to list, with the payload the walk gave it, which comes
-/// back with the listing.
-type ToList<P> = (PathBuf, P);
+/// A directory to list, with the payload the walk gave it and whether its
+/// cached listing in `earlier` was already verified unchanged.
+type ToList<P> = (PathBuf, P, bool);
 
 /// A directory listed, with its payload: the listing and how it was listed,
 /// or the payload of the panic that listing it raised.
@@ -233,12 +107,19 @@ fn list_from<P: Addressing>(
 ) {
     loop {
         let received = take.lock().unwrap_or_else(PoisonError::into_inner).recv();
-        let Ok((directory, payload)) = received else {
+        let Ok((directory, payload, verified)) = received else {
             return;
         };
         let parent = payload.logical().cloned();
-        let listed =
-            panic::catch_unwind(|| read((root, &directory), listings, earlier, parent.as_ref()));
+        let listed = panic::catch_unwind(|| {
+            read(
+                (root, &directory),
+                listings,
+                earlier,
+                parent.as_ref(),
+                verified,
+            )
+        });
         if send.send((directory, payload, listed)).is_err() {
             return;
         }
@@ -286,22 +167,28 @@ impl<T: Send> WorkingTree<'_, '_, T> {
 
     /// The entries of `directory`, listed as `raw`, as git sees them, kept
     /// as its listing so that a later lookup there reads nothing again, and
-    /// the logical path each was listed with.
+    /// the logical path each was listed with. Also records child directories
+    /// whose cached listing in `earlier` was already verified unchanged.
     fn classify(
         &mut self,
         directory: &Path,
         raw: Vec<Raw>,
+        verified: &mut HashSet<PathBuf>,
     ) -> (Rc<[RawEntry<PathBuf>]>, Vec<Option<LogicalPath>>) {
         let (mut items, mut seen, mut given) = (Vec::new(), Vec::new(), Vec::new());
         for mut raw in raw {
             // An item already classified is not read again, so its type
             // is not needed.
             let (name, file_type) = (raw.name.clone(), None);
+            let child_verified = matches!(raw.kind, RawKind::Directory { verified: true, .. });
             items.push(Item { name, file_type });
             let logical = raw.logical.take();
             let entry = self.seen(directory, raw);
-            if entry.is_some() {
+            if let Some(ref seen_entry) = entry {
                 given.push(logical);
+                if child_verified && let crate::tree::Kind::Directory(ref child) = seen_entry.kind {
+                    verified.insert(child.clone());
+                }
             }
             seen.push(OnceCell::from(entry));
         }
@@ -328,11 +215,13 @@ impl<T: Send> WorkingTree<'_, '_, T> {
     ) -> Result<(), GitError> {
         let root = self.repository.path();
         let mut awaited: usize = 0;
+        let mut verified: HashSet<PathBuf> = HashSet::new();
         let mut next = vec![start];
         loop {
-            for directory in next {
+            for (directory, payload) in next {
+                let hit = verified.remove(&directory);
                 to_list
-                    .send(directory)
+                    .send((directory, payload, hit))
                     .expect("the walk holds the receiver until every listing thread has ended");
                 awaited += 1;
             }
@@ -352,7 +241,7 @@ impl<T: Send> WorkingTree<'_, '_, T> {
                     if let Some(listed) = listed {
                         self.directories.insert(directory.clone(), listed);
                     }
-                    let (entries, given) = self.classify(&directory, raw);
+                    let (entries, given) = self.classify(&directory, raw, &mut verified);
                     self.given = (payload.logical().cloned())
                         .map(|parent| (directory.clone(), parent, given));
                     entries

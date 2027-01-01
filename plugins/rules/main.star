@@ -98,31 +98,30 @@ def for_path(input):
     names = _names(asked)
     rules = []
     warnings = []
-    for rule_type in RULE_TYPES:
-        for row in board.records(type = rule_type):
-            rule = row["body"]
-            degraded = row["degraded"]
-            if rule == None or (degraded != None and not degraded.startswith(DANGLING)):
-                continue
-            malformed = [pattern for pattern in rule.get("paths", []) if tokens_of(pattern) == None]
-            if malformed:
-                warnings.append({
-                    "rule": row["path"],
-                    "message": "the pattern %r opens a [ set that no ] closes, so it matches nothing; the rule is left out" % malformed[0],
-                })
-                continue
-            if _applies(row, rule, asked, names):
-                owed = rule.get("kind") == "obligation"
-                owed_by = rule.get("owed_by")
-                rules.append({
-                    "rule": row["path"],
-                    "requirement": rule["requirement"],
-                    "purpose": rule["purpose"],
-                    "summary": rule.get("summary"),
-                    "kind": rule.get("kind", "standing"),
-                    "owed_by": _root(row) + owed_by if owed and owed_by != None else None,
-                    "close": CLOSE % (board.quote(row["path"]) or "<path>") if owed else None,
-                })
+    for row in board.records(type = RULE_TYPES):
+        rule = row["body"]
+        degraded = row["degraded"]
+        if rule == None or (degraded != None and not degraded.startswith(DANGLING)):
+            continue
+        malformed = [pattern for pattern in rule.get("paths", []) if tokens_of(pattern) == None]
+        if malformed:
+            warnings.append({
+                "rule": row["path"],
+                "message": "the pattern %r opens a [ set that no ] closes, so it matches nothing; the rule is left out" % malformed[0],
+            })
+            continue
+        if _applies(row, rule, asked, names):
+            owed = rule.get("kind") == "obligation"
+            owed_by = rule.get("owed_by")
+            rules.append({
+                "rule": row["path"],
+                "requirement": rule["requirement"],
+                "purpose": rule["purpose"],
+                "summary": rule.get("summary"),
+                "kind": rule.get("kind", "standing"),
+                "owed_by": _root(row) + owed_by if owed and owed_by != None else None,
+                "close": CLOSE % (board.quote(row["path"]) or "<path>") if owed else None,
+            })
     return {
         "rules": sorted(rules, key = lambda each: each["rule"]),
         "warnings": sorted(warnings, key = lambda each: each["rule"]),

@@ -22,6 +22,7 @@ use crate::run::host;
 use crate::serve::{Ask, Bridge, Dangling, Ended, Folder, Refusal};
 
 mod inspect;
+mod refuse;
 
 /// Adds `board`, `time` and `refuse` to `builder`.
 pub(crate) fn builtins(builder: &mut GlobalsBuilder) {
@@ -30,7 +31,7 @@ pub(crate) fn builtins(builder: &mut GlobalsBuilder) {
         inspect::builtins(builder);
     });
     crate::time::builtins(builder);
-    refusing(builder);
+    refuse::refusing(builder);
 }
 
 /// `value` frozen on the run's frozen heap, so the plugin cannot change
@@ -103,10 +104,12 @@ fn board(builder: &mut GlobalsBuilder) {
     /// `repo`, `degraded`, a frozen `body` and the `blob` that
     /// `board.put`'s `expect` takes.
     fn records<'v>(
-        #[starlark(require = named, default = NoneOr::None)] r#type: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] r#type: NoneOr<Value<'v>>,
         #[starlark(require = named, default = NoneOr::None)] under: NoneOr<&str>,
         #[starlark(require = named, default = NoneOr::None)] glob: NoneOr<&str>,
         #[starlark(require = named, default = NoneOr::None)] paths: NoneOr<UnpackList<String>>,
+        #[starlark(require = named, default = NoneOr::None)] repo: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] fields: NoneOr<UnpackList<String>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge<'_>>(eval)?;
@@ -114,11 +117,28 @@ fn board(builder: &mut GlobalsBuilder) {
         if let Some(under) = under {
             (bridge.setup.reach.read(under)).map_err(|error| bridge.reach(&error))?;
         }
+        let (record_type, record_types) = match r#type.into_option() {
+            None => (None, None),
+            Some(value) => {
+                if let Some(one) = value.unpack_str() {
+                    (Some(one.to_owned()), None)
+                } else {
+                    let many =
+                        <UnpackList<String> as starlark::values::UnpackValue>::unpack_value_err(
+                            value,
+                        )?;
+                    (None, Some(many.items))
+                }
+            }
+        };
         let ask = Ask::Records {
-            record_type: r#type.into_option().map(str::to_owned),
+            record_type,
+            record_types,
             under: under.map(str::to_owned),
             glob: glob.into_option().map(str::to_owned),
             paths: paths.into_option().map(|paths| paths.items),
+            repo: repo.into_option().map(str::to_owned),
+            fields: fields.into_option().map(|fields| fields.items),
         };
         let records = answered(bridge, bridge.ask(ask)?)?;
         Ok(frozen(eval, &reachable(bridge, records)))
@@ -368,35 +388,5 @@ fn board(builder: &mut GlobalsBuilder) {
         }
         context["name"] = json!(bridge.setup.reach.name);
         Ok(frozen(eval, &context))
-    }
-}
-
-#[starlark_module]
-fn refusing(builder: &mut GlobalsBuilder) {
-    /// Ends the call with the refusal `code`, `message` and `hint`, naming
-    /// `fields`, a dict such as `{'field': 'grace'}`; nothing it queued is
-    /// written.
-    fn refuse<'v>(
-        #[starlark(require = pos)] code: &str,
-        #[starlark(require = pos)] message: &str,
-        #[starlark(require = pos, default = NoneOr::None)] hint: NoneOr<&str>,
-        #[starlark(require = named, default = NoneOr::None)] fields: NoneOr<Value<'v>>,
-        eval: &mut Evaluator<'v, '_, '_>,
-    ) -> starlark::Result<NoneType> {
-        let bridge = host::<Bridge<'_>>(eval)?;
-        let fields = match fields.into_option() {
-            None => serde_json::Map::new(),
-            Some(fields) => match json_of(fields, eval.heap(), "refuse's fields")? {
-                Json::Object(fields) => fields,
-                _ => return Err(misused("refuse takes its fields as a dict".to_owned())),
-            },
-        };
-        Err(bridge.end(Ended::Refused(Refusal {
-            code: code.to_owned(),
-            message: message.to_owned(),
-            hint: hint.into_option().map(str::to_owned),
-            line: None,
-            fields,
-        })))
     }
 }

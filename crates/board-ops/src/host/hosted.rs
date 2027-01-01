@@ -57,16 +57,7 @@ impl Hosted<'_> {
     /// opens it. Its timings stay in the board it opens, outside the call's
     /// trace.
     pub(super) fn again(&self) -> Result<Board, OpenError> {
-        let mut board = self.board.open_beside(self.board.repository().path())?;
-        board.build_in(self.board.built_in.0);
-        board.built_by(self.board.build);
-        if let Some(checkout) = self.board.repositories().checkout() {
-            board.read_checkout(checkout.clone());
-        }
-        // A call traced for a plugin's starlark code keeps its trailer on
-        // every write the called plugin makes through this host.
-        board.writing.traced.clone_from(&self.board.writing.traced);
-        Ok(board)
+        self.board.reopen_self()
     }
 
     /// The board opened as the plugin, and `lines` as the text of a batch.

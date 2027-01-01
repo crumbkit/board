@@ -4,14 +4,16 @@
 
 use std::cmp::Ordering;
 use std::ops::Range;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use board_model::{Code, LogicalPath, ObjectId, Reading, RecordType, Role, Stat};
 use board_tree::{Entry, Status};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 
 use crate::open::IndexError;
 use crate::store::{BlobFact, Writer, fact};
+
+mod warm;
+pub use warm::PointerBlob;
 
 /// One working-tree entry as the last refresh saw it.
 #[derive(Debug, PartialEq, Eq)]
@@ -201,6 +203,11 @@ impl WorktreeRow {
 }
 
 impl Worktree {
+    /// Whether the index held no working-tree rows.
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
     /// The fact of each stored row's blob in the role its path gives it,
     /// as [`Writer::blob`] gives it, loaded with the rows. A blob the index
     /// holds no fact for in that role has none.
@@ -250,47 +257,23 @@ impl Writer {
     /// rows' blobs in blob order here, so the load seeks no blob and hashes
     /// none. The refresh that walks it begins now.
     pub fn worktree(&self) -> Result<Worktree, IndexError> {
-        let refreshed_ns: Option<String> = self
-            .connection()
-            .prepare_cached("SELECT value FROM main.state WHERE key = 'refreshed_ns'")?
-            .query_row([], |row| row.get(0))
-            .optional()?;
-        let mut statement = self.connection().prepare_cached(
-            "SELECT path, logical, code, blob, size, modified_ns, changed_ns, inode, mode
-             FROM main.worktree ORDER BY path",
-        )?;
-        let (mut paths, mut rows) = (String::new(), Vec::new());
-        let mut wanted: Vec<(ObjectId, Role)> = Vec::new();
-        let mut query = statement.query([])?;
-        while let Some(row) = query.next()? {
-            let path = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
-            let stored = worktree_row(row, paths.len()..paths.len() + path.len(), path)?;
-            if let (Some(blob), Some(role)) = (stored.blob, Role::of(path)) {
-                wanted.push((blob, role));
-            }
-            paths.push_str(path);
-            rows.push(stored);
-        }
-        drop(query);
+        let mut worktree = self.worktree_rows()?;
+        let mut wanted: Vec<(ObjectId, Role)> = worktree
+            .rows
+            .iter()
+            .filter_map(|row| {
+                let path = &worktree.paths[row.path.clone()];
+                Some((row.blob?, Role::of(path)?))
+            })
+            .collect();
         wanted.sort_unstable_by(|(blob, role), (other, other_role)| {
             order_role((blob, *role), (other, *other_role))
         });
         wanted.dedup();
         let mut facts = self.facts_of(&wanted)?;
         self.links_into(&mut facts)?;
-        Ok(Worktree {
-            paths,
-            rows,
-            next: 0,
-            facts,
-            refreshed_ns: refreshed_ns.and_then(|value| value.parse().ok()),
-            started_ns: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |since| {
-                    i64::try_from(since.as_nanos()).unwrap_or(i64::MAX)
-                }),
-            hashed: 0,
-        })
+        worktree.facts = facts;
+        Ok(worktree)
     }
 
     /// The fact of each blob and role in `wanted`, which is in the index's

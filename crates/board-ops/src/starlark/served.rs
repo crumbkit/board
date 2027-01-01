@@ -2,23 +2,24 @@
 //! query, reads and references through one snapshot each, and calls as the
 //! plugin's own `board call` makes them.
 
-use std::fmt::Write as _;
-
 use board_model::{
     Code, FOREIGN_TYPE, LogicalPath, Object, ObjectId, PluginName, Refusal as BoardRefusal,
-    parse_json,
 };
 use board_plugin::{Programs, Target};
 use board_plugin_runtime::{Ask, Dangling, Folder, Refusal, Serve};
 use serde_json::{Value, json};
 
 use crate::foreign::Reading;
-use crate::{Absent, Host, Limit, literal};
+use crate::{Absent, Host, Limit};
 
 mod inspect;
+mod records;
 pub(crate) use inspect::BARE_SESSION_VARIABLE;
 #[cfg(test)]
 pub(crate) use inspect::{EntriesQuery, entries_sql};
+#[cfg(test)]
+pub(crate) use records::records_sql;
+pub(crate) use records::{RecordsQuery, records_sql_scoped, row};
 
 /// Answers a plugin's asks through `host`. A call the code makes is
 /// traced as `traced`'s plugin and the blob of its code manifest, when its
@@ -57,60 +58,6 @@ fn logical(path: &str) -> Result<LogicalPath, Refusal> {
     path.parse().map_err(|_| malformed(path))
 }
 
-/// The type of a pointer, a mount or a link. `Records` gives pointers to a
-/// plugin that asks for this type alone.
-const MOUNT_TYPE: &str = "board/mount/v1";
-
-/// The SQL that selects the records `Records` asks for, in path order. A
-/// pointer is no record in the index, which keeps its path, code and blob
-/// and not its body, so for [`MOUNT_TYPE`] it selects the mounts and links
-/// instead, each with the type the pointer has: that one, `board/repo/v1`
-/// for a repo record's mount, or none when the pointer is malformed. A mount
-/// has no body and any other pointer an empty one. `paths` selects the rows
-/// whose logical path is one of them, and none when it is empty.
-///
-/// `under` tells SQLite, through its `likelihood` hint, that few rows lie in
-/// the folder, so it reads the folder's rows through the index of logical
-/// paths in place of every row of the type. The board's root, `/repos` and
-/// one whole mount hold many rows, so they keep the plain filter.
-pub(crate) fn records_sql(
-    record_type: Option<&str>,
-    under: Option<&str>,
-    glob: Option<&str>,
-    paths: Option<&[String]>,
-) -> String {
-    let mut sql = if record_type == Some(MOUNT_TYPE) {
-        "SELECT logical, type, source, code, \
-         CASE WHEN (source, path) IN (SELECT source, path FROM mounts) THEN NULL ELSE '{}' END, \
-         blob, path FROM entries WHERE kind = 'pointer' AND logical IS NOT NULL"
-            .to_owned()
-    } else {
-        "SELECT logical, type, source, code, body, blob, path FROM records WHERE logical IS NOT NULL"
-            .to_owned()
-    };
-    if let Some(record_type) = record_type.filter(|each| *each != MOUNT_TYPE) {
-        let _ = write!(sql, " AND type = {}", literal(record_type));
-    }
-    if let Some(under) = under {
-        let folder = under.trim_end_matches('/');
-        let glob = format!("logical GLOB {}", literal(&format!("{folder}/*")));
-        if holds_many(folder) {
-            let _ = write!(sql, " AND {glob}");
-        } else {
-            let _ = write!(sql, " AND likelihood({glob}, 0.0001)");
-        }
-    }
-    if let Some(glob) = glob {
-        let _ = write!(sql, " AND logical GLOB {}", literal(glob));
-    }
-    if let Some(paths) = paths {
-        let quoted: Vec<String> = paths.iter().map(|path| literal(path)).collect();
-        let _ = write!(sql, " AND logical IN ({})", quoted.join(", "));
-    }
-    sql.push_str(" ORDER BY logical");
-    sql
-}
-
 /// Whether `folder`, without its trailing `/`, is the board's root,
 /// `/repos` or one whole mount at `/repos/<name>`.
 pub(super) fn holds_many(folder: &str) -> bool {
@@ -121,39 +68,6 @@ pub(super) fn holds_many(folder: &str) -> bool {
             .is_some_and(|name| !name.is_empty() && !name.contains('/')),
         None => folder.is_empty(),
     }
-}
-
-/// One `records` row as the code sees it.
-pub(crate) fn row(row: &[Value]) -> Value {
-    let body = (row.get(4).and_then(Value::as_str))
-        .and_then(|text| parse_json(text.as_bytes()).ok())
-        .unwrap_or(Value::Null);
-    let text = |at: usize| row.get(at).and_then(Value::as_str).unwrap_or_default();
-    json!({
-        "path": row.first().cloned().unwrap_or(Value::Null),
-        "type": row.get(1).cloned().unwrap_or(Value::Null),
-        "repo": row.get(2).cloned().unwrap_or(Value::Null),
-        "degraded": row.get(3).cloned().unwrap_or(Value::Null),
-        "body": body,
-        "blob": row.get(5).cloned().unwrap_or(Value::Null),
-        "board": mount(text(0), text(6)),
-    })
-}
-
-/// The mount of the board whose file at `path` has the logical path
-/// `logical`, `/` for this board: what is left of `logical` once the file's
-/// path, or that path without `.json` as a JSON record's logical path
-/// drops it, is taken off its end. None when `logical` ends in neither, as
-/// it does for a file reached through a link.
-fn mount(logical: &str, path: &str) -> Option<String> {
-    let shown = [Some(path), path.strip_suffix(".json")];
-    let head = (shown.into_iter().flatten())
-        .find_map(|path| logical.strip_suffix(path)?.strip_suffix('/'))?;
-    Some(if head.is_empty() {
-        "/".to_owned()
-    } else {
-        head.to_owned()
-    })
 }
 
 /// The row `get` gives for a file or folder at `at` that holds no record,
@@ -330,16 +244,22 @@ impl Serve for Served<'_> {
         match ask {
             Ask::Records {
                 record_type,
+                record_types,
                 under,
                 glob,
                 paths,
+                repo,
+                fields,
             } => {
-                let sql = records_sql(
-                    record_type.as_deref(),
-                    under.as_deref(),
-                    glob.as_deref(),
-                    paths.as_deref(),
-                );
+                let sql = records_sql_scoped(&RecordsQuery {
+                    record_type: record_type.as_deref(),
+                    record_types: record_types.as_deref(),
+                    under: under.as_deref(),
+                    glob: glob.as_deref(),
+                    paths: paths.as_deref(),
+                    repo: repo.as_deref(),
+                    fields: fields.as_deref(),
+                });
                 let report = (self.host.query(&sql, Limit::ALL))
                     .map_err(|error| refusal(&error.refusal()))?;
                 Ok(Value::Array(report.rows.iter().map(|r| row(r)).collect()))

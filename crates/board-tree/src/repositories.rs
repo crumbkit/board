@@ -126,6 +126,32 @@ impl Repositories {
         })
     }
 
+    /// Another handle to the same root repository and cached mounts, with
+    /// fresh read counters and without reopening git from disk.
+    #[must_use]
+    pub fn reopen(&self) -> Self {
+        let root = Repository::lent(
+            self.root.path().to_path_buf(),
+            self.root.git().clone(),
+            Arc::new(ObjectReads::default()),
+            self.root.excludes_kept(),
+        );
+        let open = self
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        Self {
+            root,
+            home: self.home.clone(),
+            open: Mutex::new(open),
+            opened: AtomicUsize::new(0),
+            stamped: AtomicUsize::new(0),
+            checkout: self.checkout.clone(),
+            gate: self.gate.clone(),
+        }
+    }
+
     pub fn root(&self) -> &Repository {
         &self.root
     }

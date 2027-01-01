@@ -1,6 +1,8 @@
 //! The one module that reads the working tree: every file git sees, which is
 //! tracked files and untracked files that are not ignored.
 
+mod config;
+mod hash;
 mod list;
 mod read;
 mod settle;
@@ -105,41 +107,6 @@ pub struct Listings {
     listed: HashMap<PathBuf, Listing>,
     settled: HashMap<PathBuf, (Kind<PathBuf>, Option<Stat>)>,
     directories: Directories,
-}
-
-impl Listings {
-    /// How the walk listed each directory it listed, or read from what an
-    /// earlier walk listed, for a later walk to read in turn.
-    pub fn directories(&self) -> &Directories {
-        &self.directories
-    }
-
-    /// Each directory and submodule git sees in the directories the walk
-    /// listed, as its path from the root and whether it is a submodule,
-    /// sorted by path. A resolution can reach a directory that holds no
-    /// entry, so these name what the entries alone do not.
-    pub fn seen_directories(&self) -> Vec<(PathBuf, bool)> {
-        let mut seen = Vec::new();
-        for (directory, listing) in &self.listed {
-            for (item, cell) in listing.items.iter().zip(&listing.seen) {
-                let submodule = match cell.get() {
-                    Some(Some(RawEntry {
-                        kind: Kind::Directory(_),
-                        ..
-                    })) => false,
-                    Some(Some(RawEntry {
-                        kind: Kind::Submodule,
-                        ..
-                    })) => true,
-                    _ => continue,
-                };
-                let name = path_of(item.name.as_bstr());
-                seen.push((directory.join(name), submodule));
-            }
-        }
-        seen.sort();
-        seen
-    }
 }
 
 /// One directory's items, each classified the first time a lookup returns
@@ -358,7 +325,7 @@ impl<'k, T: Send> WorkingTree<'_, 'k, T> {
         }
         let path = bytes_of(relative).to_str_lossy().into_owned();
         Some(match &raw.kind {
-            RawKind::Directory { has_git } => {
+            RawKind::Directory { has_git, .. } => {
                 let kind = if submodule(&self.index, relative, *has_git) {
                     Kind::Submodule
                 } else {

@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 
 use board_model::{Code, Fields, LogicalPath, MAX_RECORD_BYTES, ObjectId, Source};
 use gix::object::tree::EntryKind;
@@ -14,6 +14,9 @@ use gix::object::tree::EntryKind;
 use crate::lexical::lexical;
 use crate::symlink::Refused;
 use crate::tree::{Indexed, Kind, RawEntry, Tree};
+
+mod excludes;
+pub(crate) use excludes::Excludes;
 
 /// The most threads a walk lists directories and hashes files on unless the
 /// repository is set to another number. Measured on an M4 Max: listing a
@@ -95,48 +98,6 @@ pub struct Repository {
     excludes: Arc<Excludes>,
     /// How many threads a walk lists directories and hashes files on.
     threads: AtomicUsize,
-}
-
-/// The ignore rules of a working tree as gix built them for the index
-/// whose checksum is kept beside them, and how often they were built.
-/// Building them walks every entry of the index to find its `.gitignore`
-/// files, so a run builds them once for each state of the index. A stack
-/// that was used is never kept, because it caches the `.gitignore` files it
-/// read; each use takes a clone of the kept one.
-#[derive(Default)]
-pub(crate) struct Excludes {
-    kept: Mutex<Option<(gix::ObjectId, gix::worktree::Stack)>>,
-    built: AtomicUsize,
-}
-
-impl std::fmt::Debug for Excludes {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("Excludes")
-            .field("built", &self.built)
-            .finish_non_exhaustive()
-    }
-}
-
-impl Excludes {
-    /// A fresh copy of the stack built for the index whose checksum is
-    /// `index`, or `None` when none is kept for it. An index with no
-    /// checksum matches nothing.
-    pub(crate) fn kept(&self, index: Option<gix::ObjectId>) -> Option<gix::worktree::Stack> {
-        let index = index?;
-        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.as_ref()
-            .filter(|(checksum, _)| *checksum == index)
-            .map(|(_, stack)| stack.clone())
-    }
-
-    /// Counts one build, and keeps a copy of `stack`, which is unused, for
-    /// the index whose checksum is `index`, when it has one.
-    pub(crate) fn built(&self, index: Option<gix::ObjectId>, stack: &gix::worktree::Stack) {
-        self.built.fetch_add(1, Ordering::Relaxed);
-        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        *kept = index.map(|index| (index, stack.clone()));
-    }
 }
 
 /// What a repository read from its object database. Work-count tests

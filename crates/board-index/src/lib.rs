@@ -34,7 +34,7 @@ pub use crate::state::{
 pub use crate::store::{
     BlobFact, Decided, RefFact, Resolved, ValidationFact, View, Writer, source_name,
 };
-pub use crate::worktree::{StoredFacts, Worktree};
+pub use crate::worktree::{PointerBlob, StoredFacts, Worktree};
 pub use crumbkit_durable::Mode;
 
 #[cfg(test)]
