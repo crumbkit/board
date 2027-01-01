@@ -5,9 +5,7 @@ name: ci
 # in parallel jobs. git-floor's tests run on main and in a release only, and
 # its gates pass on a pull request. slow.yml runs mutants, fuzzing and Linux
 # timing nightly, and the jobs on macOS weekly. release.yml calls this
-# workflow before a release. `compliance` uploads trew's report of
-# standards.toml from every run of this workflow on main that is not a pull
-# request.
+# workflow before a release.
 on:
   pull_request:
   push:
@@ -403,80 +401,3 @@ jobs:
         with:
           tool: zizmor@1.30.1
       - run: zizmor --offline .github/workflows
-
-  # trew's judgement of standards.toml on each pull request: `trew report
-  # --gate` fails when a rule is failing or not_readable, such as an
-  # AGENTS.md over REPO-1's limit of 200 words (repo-standards.toml). It
-  # uploads nothing. When release.yml calls this workflow, github.event_name
-  # is release.yml's, so the job skips a release's run. The ruleset requires
-  # its check, `standards / compliance`. xtask/tests/ci.rs checks that it
-  # and `compliance` call the same trew release.
-  standards:
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read # The reusable workflow's actions/checkout reads the repository.
-    uses: crumbkit/trew/.github/workflows/compliance.yml@16e6aa0a8a2824a3da36bc54a9dad624fff3eac2 # v0.9.0
-    with:
-      gate: true
-
-  # The results file of standards.toml's suite `gates`, whose cases are the
-  # jobs below that run on main. bin/gate-results writes it from their
-  # results, and `compliance` reports with it.
-  # The `test` gates repeat `test-shard`, and `standards` runs on pull
-  # requests only, so neither is a case. The job runs when a gate failed,
-  # was skipped or was cancelled too, so the report says so; a run that a
-  # newer push cancelled writes none, and the newer run does. xtask/tests/ci.rs
-  # checks that the jobs here are the suite's cases and that the condition
-  # names this workflow's own `name:`, so renaming the workflow cannot
-  # silently skip the job.
-  # When release.yml calls this workflow, github.workflow, github.event_name
-  # and github.ref are release.yml's, so the job skips a release's run
-  # through the workflow's name. A tag's ref is not main, but a release run
-  # started by hand on main would otherwise run the job, and its failure
-  # would fail release.yml's `ci` job.
-  # Nothing but `compliance` waits for it, and no required check names it.
-  results:
-    needs: [lint, test-shard, git-floor, supply-chain, zizmor]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main' && github.workflow == 'ci' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - run: bin/gate-results <<< "$NEEDS" > gate-results.json
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: gate-results
-          path: gate-results.json
-          if-no-files-found: error
-
-  # trew's report of standards.toml, which compliance-site's
-  # `github-artifact` source reads as the artifact `compliance`. The reusable
-  # workflow runs `trew validate` and `trew report`, which judges the Rust pin
-  # that standards.toml declares, the rule `language-version/rust-version`,
-  # and REPO-1's word limit, adds the suite `gates` and REPO-12's result
-  # from the results file of `results`, and uploads the report. It follows
-  # `results` in every run of this workflow on main that is not a pull
-  # request, which is each push to main and each rerun of one.
-  # compliance-site's fetch reads the newest finished run of ci.yml on main,
-  # so a run on main that uploaded nothing would make the page mark Board's
-  # column Superseded and draw every cell no_report. To upload a fresh
-  # report without a push, rerun the newest run of ci.yml on main (`gh run
-  # rerun <run>`), which repeats its push event.
-  # ci.yml has no workflow_dispatch: a run started by hand on a branch would
-  # post the required checks for the branch's head without merging main.
-  # Nothing waits for it, and no required check names it.
-  # `trew report` exits with 0 whatever state the rules and the suite are in,
-  # so the job fails only when standards.toml, an index or the results file
-  # is invalid. It calls the same commit as `standards`.
-  compliance:
-    needs: results
-    if: ${{ !cancelled() && needs.results.result == 'success' }}
-    permissions:
-      contents: read # The reusable workflow's actions/checkout reads the repository.
-    uses: crumbkit/trew/.github/workflows/compliance.yml@16e6aa0a8a2824a3da36bc54a9dad624fff3eac2 # v0.9.0
-    with:
-      results-artifact: gate-results

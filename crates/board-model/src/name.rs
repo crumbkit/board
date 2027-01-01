@@ -19,14 +19,14 @@ fn check(text: &str) -> Result<(), NameError> {
 #[serde(try_from = "String", into = "String")]
 pub struct PluginName(String);
 
-crumbkit_value::text_type!(pub PluginName, NameError, check);
+crumbkit_codes::text_type!(pub PluginName, NameError, check);
 
 /// A capability's name, unique within its plugin.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct CapabilityName(String);
 
-crumbkit_value::text_type!(pub CapabilityName, NameError, check);
+crumbkit_codes::text_type!(pub CapabilityName, NameError, check);
 
 /// Text that is not a plugin or capability name.
 #[derive(Debug, thiserror::Error)]

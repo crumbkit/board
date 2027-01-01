@@ -320,8 +320,6 @@ fn every_listing_command_takes_limit_and_all() {
         "schemas list",
         "skills install",
         "skills list",
-        "self figures list",
-        "self runs list",
     ];
     let other = [
         "init",
@@ -340,8 +338,6 @@ fn every_listing_command_takes_limit_and_all() {
         "call",
         "sync",
         "schemas show",
-        "self usage",
-        "self runs export",
     ];
     for (name, command) in leaves() {
         let takes = |flag: &str| {
@@ -431,7 +427,6 @@ fn board_help_prints_the_root_help_as_dash_dash_help_does() {
     let scenario = board();
     let helped = board_in(scenario.workdir(), &["--help"]);
     assert_eq!(helped.code, 0);
-    assert!(text(&helped.stdout).contains("Topics: exit-codes."));
     for line in [&["help"][..], &["help", "--json"]] {
         let asked = board_in(scenario.workdir(), line);
         assert_eq!((asked.code, &asked.stdout), (0, &helped.stdout), "{line:?}");
@@ -972,7 +967,7 @@ fn a_query_cut_short_notes_it_on_stderr_only_in_text_and_a_whole_one_does_not() 
     };
     assert_eq!(
         text(&query(&["--limit", "2"]).stderr),
-        "2 rows, and more match; `board query (not quoted) --all` prints every one\n"
+        "2 rows, and more match; `board query 'SELECT path FROM entries WHERE path LIKE '\\''notes/%'\\' --all` prints every one\n"
     );
     assert_eq!(text(&query(&["--limit", "2", "--json"]).stderr), "");
     assert_eq!(text(&query(&["--limit", "3"]).stderr), "");

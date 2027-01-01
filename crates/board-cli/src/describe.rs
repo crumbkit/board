@@ -197,9 +197,7 @@ pub const SHOWN: Document<Batch<Shown, crumbkit::Error>> = Document::new(
     "The JSON Schema of each document id given.",
 );
 
-/// The path of `schemas show`, and of `schemas list`, which an unknown id's
-/// recovery runs.
-const SHOW_PATH: &[&str] = &["schemas", "show"];
+/// The path of `schemas list`, which an unknown id's recovery runs.
 const LIST_PATH: &[&str] = &["schemas", "list"];
 
 /// The JSON Schema of each id in `args`, in order: a document Board
@@ -215,7 +213,7 @@ fn show(
 ) -> Batch<Shown, crumbkit::Error> {
     let served = schemas::documents(run.command(), tool);
     let mut shipped: Option<Vec<(RecordType, Value)>> = None;
-    let mut batch = Batch::new(SHOW_PATH, "ids", &args.ids);
+    let mut batch = Batch::new(&args.ids);
     for id in &args.ids {
         let document = served.iter().find(|document| document.id() == *id);
         let full_schema =

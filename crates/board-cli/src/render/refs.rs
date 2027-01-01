@@ -6,11 +6,12 @@ use board_model::{Code, Location, LogicalPath, Refusal, Source};
 use board_ops::{Fielded, Incoming, Missing, Outgoing, RefsError, RefsReport, source_name};
 use board_tree::Status;
 use crumbkit::help::Leaf;
-use crumbkit::{Batch, Bytes, Document, Headed, Row};
+use crumbkit::{Batch, Document, Row};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::headed::{Bytes, render_batch};
 use super::kit::{Note, Printer, Refused};
 use super::{Health, Shown, location, named, status_fields};
 use crate::report::Output;
@@ -31,8 +32,7 @@ board::refs::target_changed, run refs again.
 `failures` each path refused, by `index`; --field adds `values` and
 `target_code`. A foreign ref adds ` foreign=<state>`, or `foreign`.
 
-At most 10000 paths. Past 64 MiB of output, one board::output::over_budget
-names the paths `left_out`.
+At most 10000 paths.
 
 Examples:
   board refs /notes/plan.md
@@ -166,13 +166,11 @@ impl<'a> Cut<'a> {
 }
 
 /// `refs` of `paths`, each answered as it would be alone and limited on its
-/// own, in order. Each path is answered only while the run has room for it
-/// in its budget of stdout, and the first always; crumbkit answers the paths
-/// after it with one `board::output::over_budget`. A check that could not run
-/// refuses the whole run. As text, a `from` line per reference the record
-/// makes, with its status and any fields, and a `to` line per record whose
-/// references reach it, after a header when there are several paths. Exit
-/// 1 when any path is refused. Each path's refusal passes through `behind`.
+/// own, in order. A check that could not run refuses the whole run. As text,
+/// a `from` line per reference the record makes, with its status and any
+/// fields, and a `to` line per record whose references reach it, after a
+/// header when there are several paths. Exit 1 when any path is refused.
+/// Each path's refusal passes through `behind`.
 pub fn refs(
     printer: Printer,
     paths: &[LogicalPath],
@@ -180,13 +178,9 @@ pub fn refs(
     limit: Option<usize>,
     behind: &dyn Fn(Refusal) -> Refusal,
 ) -> Output {
-    let mut room = printer.view.room(REFS);
-    let mut batch = Batch::new(&["refs"], "paths", paths);
+    let mut items = Vec::with_capacity(paths.len());
     let (mut memory, mut notes) = (None, Vec::new());
     for path in paths {
-        if !room.has_room(&batch) {
-            break;
-        }
         let answer = match answers.next() {
             Some(Err(error @ RefsError::Check { .. })) => {
                 return printer.print(REFS, Err(error.refusal()));
@@ -194,7 +188,7 @@ pub fn refs(
             Some(answer) => answer.map_err(|error| Refused::new(behind(error.refusal()))),
             None => break,
         };
-        batch.push(answer.map(|report| {
+        items.push(answer.map(|report| {
             memory = memory.or(report.memory);
             let cut = Cut::of(&report, limit);
             let note = cut.note(&report);
@@ -213,11 +207,14 @@ pub fn refs(
         }));
     }
     notes.extend(memory.map(|fallback| Note::Always(super::memory_note(fallback))));
-    let mut output = printer.noted(REFS, batch, notes);
-    if output.code != 0 && output.error.is_none() {
-        output.error = Some(Code::OutputOverBudget.as_str().to_owned());
-    }
-    output
+    render_batch(
+        printer,
+        REFS,
+        paths,
+        items,
+        |row| row.text.as_slice(),
+        notes,
+    )
 }
 
 /// One path's answer: its references as JSON, and as text lines.
@@ -231,12 +228,7 @@ struct Answered {
 
 impl Row for Answered {
     const COLUMNS: &'static [&'static str] = &[];
-}
-
-impl Headed for Answered {
-    fn bytes(&self) -> Option<&Bytes> {
-        Some(&self.text)
-    }
+    const WHOLE: bool = true;
 }
 
 /// `refs`'s document: each path's references, and each path refused.
@@ -245,9 +237,7 @@ const REFS: Document<Batch<Answered, Refused>> = Document::new(
     "refs-report",
     2,
     "The references of each path asked for.",
-)
-.always_print_first()
-.headed();
+);
 
 pub(super) const LEAF: Leaf = Leaf::new(&["refs"]).document(REFS);
 

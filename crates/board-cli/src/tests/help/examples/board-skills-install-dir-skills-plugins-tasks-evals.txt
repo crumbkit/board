@@ -1,3 +1,0 @@
-STATE    NAME   PATH
-written  evals  skills/evals
-written  tasks  skills/tasks

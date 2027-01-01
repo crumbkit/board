@@ -78,9 +78,9 @@ fn plugin_list_prints_its_line_per_plugin_and_long_adds_each_description() {
     assert_eq!(output.code, 1, "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "STATUS                                 NAME   VERSION  ENABLED  OFFERS   DESCRIPTION\n\
-         degraded board::plugin::not_installed  gone   -        true     []       -\n\
-         ok                                     tasks  0.1.0    true     [\"due\"]  Open tasks.\n"
+        "STATUS                                 NAME   VERSION  ENABLED  OFFERS  DESCRIPTION\n\
+         degraded board::plugin::not_installed  gone   -        true     -       -\n\
+         ok                                     tasks  0.1.0    true     due     Open tasks.\n"
     );
 }
 
@@ -381,8 +381,8 @@ fn plugin_find_prints_its_line_per_capability_and_long_adds_title_version_annota
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "PLUGIN  CAPABILITY  ENABLED  DESCRIPTION                    TITLE      VERSION  ANNOTATIONS                                    TIMEOUT  ENV\n\
-         tasks   due         true     Open tasks due before a date.  Due tasks  0.1.0    {\"destructiveHint\":false,\"readOnlyHint\":true}  60       [\"TASKS_TOKEN\"]\n"
+        "PLUGIN  CAPABILITY  ENABLED  DESCRIPTION                    TITLE      VERSION  ANNOTATIONS                               TIMEOUT  ENV\n\
+         tasks   due         true     Open tasks due before a date.  Due tasks  0.1.0    destructiveHint=false, readOnlyHint=true  60       TASKS_TOKEN\n"
     );
 }
 
@@ -397,8 +397,8 @@ fn plugin_find_fields_admits_its_fields_and_refuses_an_unknown_field() {
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "CAPABILITY  _META             INPUTSCHEMA\n\
-         due         {\"area\":\"dates\"}  {\"type\":\"object\"}\n"
+        "CAPABILITY  _META       INPUTSCHEMA\n\
+         due         area=dates  type=object\n"
     );
     let output = plugin(
         &board,

@@ -128,9 +128,6 @@ never holds an argument's value, a path, a record, query text or stdin.
 The folder and its files are readable only by your account, and nothing
 uploads them. Past 10 MB, the next run keeps the newest 5 MB.
 
-`board self usage`, `board self figures list`, `board self runs list` and
-`board self runs export` read the log back.
-
 `BOARD_USAGE_LOG=off` turns the log off, and so does any non-empty value
 other than `1`, `on`, `true` or `yes`, in any letter case. Board then
 writes no line and creates no folder.

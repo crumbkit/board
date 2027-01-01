@@ -389,8 +389,7 @@ fn no_line_holds_a_value_the_caller_typed() {
     // The places that the four parts above plant a value in include these.
     let flagged = each_place_planted(&fixture);
     for covered in [
-        &["self", "usage", "--since=PLANTED"][..],
-        &["call", "evals.about", "--subject=PLANTED"],
+        &["call", "evals.about", "--subject=PLANTED"][..],
         &["get", "PLANTED"],
         &["mount", "PLANTED-subcommand"],
         &["ls", "--PLANTED-flag=PLANTED"],
@@ -664,66 +663,6 @@ fn a_run_whose_cache_cannot_hold_an_index_records_unusable() {
         "{line}"
     );
     assert_eq!(line.get("lock_ms"), None, "{line}");
-}
-
-/// The JSON lines that `board` prints with `arguments`, `--json` and
-/// `--no-input` in `fixture`, failing unless it exits 0.
-fn self_command(fixture: &Fixture, arguments: &[&str]) -> Vec<Value> {
-    let mut arguments = arguments.to_vec();
-    arguments.extend(["--json", "--no-input"]);
-    let output = fixture.run(&arguments, &[], "");
-    assert_eq!(output.status.code(), Some(0), "{arguments:?}: {output:?}");
-    let text = String::from_utf8(output.stdout).unwrap();
-    text.lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect()
-}
-
-#[test]
-fn each_self_command_reads_the_line_of_an_earlier_run_back_and_exits_0() {
-    let fixture = Fixture::new();
-    let output = fixture.run(&["ls", "/"], &[], "");
-    assert!(output.status.success(), "{output:?}");
-    let ran = only(&fixture, &output);
-
-    let exported = self_command(&fixture, &["self", "runs", "export"]);
-    assert_eq!(exported.len(), 1, "{exported:?}");
-    assert_eq!(
-        exported[0]["data"]["record"]["run"], ran["run"],
-        "{exported:?}"
-    );
-    assert_eq!(exported[0]["data"]["record"]["command"], "ls");
-
-    // The export streams, so its own line has its exit code and no size.
-    let exporting = fixture.lines().pop().unwrap();
-    assert_eq!(exporting["command"], "self runs export");
-    assert_eq!(exporting["exit"], 0, "{exporting}");
-    assert_eq!(exporting.get("out_bytes"), None, "{exporting}");
-
-    let runs = self_command(&fixture, &["self", "runs", "list"]);
-    let rows = runs[0]["data"].as_array().unwrap();
-    assert!(rows.iter().any(|row| row["command"] == "ls"), "{runs:?}");
-
-    let figures = self_command(&fixture, &["self", "figures", "list"]);
-    let rows = figures[0]["data"].as_array().unwrap();
-    assert!(rows.iter().any(|row| row["command"] == "ls"), "{figures:?}");
-
-    let usage = self_command(&fixture, &["self", "usage"]);
-    assert_eq!(usage.len(), 1, "{usage:?}");
-
-    // `ls` and each self command before the last wrote a line.
-    assert_eq!(fixture.lines().len(), 5);
-}
-
-#[test]
-fn self_usage_help_names_the_log_file_and_boards_own_variable() {
-    let fixture = Fixture::new();
-    let output = fixture.run(&["self", "usage", "--help"], &[], "");
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let help = String::from_utf8(output.stdout).unwrap();
-    assert!(help.contains("board/usage.jsonl"), "{help}");
-    assert!(help.contains("BOARD_USAGE_LOG=off"), "{help}");
-    assert!(!help.to_lowercase().contains("crumbkit"), "{help}");
 }
 
 /// Fills `log` with whole lines of about 1 KiB until it holds more than

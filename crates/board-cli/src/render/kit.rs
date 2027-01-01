@@ -16,23 +16,11 @@ use serde_json::Value;
 
 use crate::report::Output;
 
-/// How Board prints: its budget, and the same text on a terminal as in a
-/// pipe.
-pub const TOOL: Tool = tool(super::BUDGET);
-
-pub(crate) const fn tool(budget: usize) -> Tool {
-    Tool::new()
-        .output(
-            Printing::new()
-                .budget(
-                    budget,
-                    "a reader asks again for the paths and rows a run leaves out",
-                )
-                .without_terminal_detection("Board's tests read its text from a pipe"),
-        )
-        .failures(Failures::new().refusal_alternatives(path_fixed))
-        .help(Help::new().leaves(super::LEAVES).groups(&[super::GOALS]))
-}
+/// How Board prints: the same text on a terminal as in a pipe.
+pub const TOOL: Tool = Tool::new()
+    .output(Printing::new().without_terminal_detection("Board's tests read its text from a pipe"))
+    .failures(Failures::new().refusal_alternatives(path_fixed))
+    .help(Help::new().leaves(super::LEAVES).groups(&[super::GOALS]));
 
 /// For a path refused only for its form, the refused line with the path
 /// given its leading `/` and without `.json`. crumbkit offers it when that

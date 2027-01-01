@@ -17,7 +17,6 @@ pub mod render;
 pub mod report;
 #[doc(hidden)]
 pub mod run;
-mod self_commands;
 #[doc(hidden)]
 pub mod skills;
 mod stdin;
@@ -93,13 +92,13 @@ pub fn run_traced(
 
 impl render::Printer {
     /// A printer for `words`, the command line after `board`, that prints
-    /// JSON when `json` is set and has `budget` bytes.
+    /// JSON when `json` is set.
     ///
     /// # Panics
     ///
     /// Panics if crumbkit refuses the fixed flags.
     #[doc(hidden)]
-    pub fn of(json: bool, budget: usize, words: &[&str]) -> Self {
+    pub fn of(json: bool, words: &[&str]) -> Self {
         use clap::CommandFactory as _;
         let args = std::iter::once("board").chain(words.iter().copied());
         let view = crumbkit::Run::new_to(
@@ -107,7 +106,7 @@ impl render::Printer {
             crumbkit::ViewFlags::new().json(json),
             crumbkit::DryRun::default(),
             run::Cli::command(),
-            &render::kit::tool(budget),
+            &render::TOOL,
             args,
         )
         .expect("crumbkit refuses only --full without --json or --fields with --long or --full, and these flags set neither");

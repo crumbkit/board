@@ -14,7 +14,7 @@ fn text(bytes: &[u8]) -> &str {
 }
 
 fn refused(json: bool, refusal: &Refusal) -> board_cli::report::Output {
-    render::refused(Printer::of(json, 1 << 20, &[]), refusal.clone())
+    render::refused(Printer::of(json, &[]), refusal.clone())
 }
 
 /// A refusal given steps prints its first step as its recovery and each

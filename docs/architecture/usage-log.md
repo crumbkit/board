@@ -25,14 +25,8 @@ variable is Board's own: no variable turns off the logs of other tools.
 
 ## Reading it back
 
-`board self usage` reports the patterns in the log where callers waste
-effort, `board self figures list` gives each command's figures,
-`board self runs list` lists each run grouped by session, and
-`board self runs export` prints every stored record, or those after the
-run that `--after` names. They run in any directory and open no board.
-The help of `self usage` names the log's file and `BOARD_USAGE_LOG`.
-`self runs export` streams to stdout as it reads, so its line records no
-stdout size.
+Read `$XDG_STATE_HOME/board/usage.jsonl` (or `~/.local/state/board/usage.jsonl`)
+directly as newline-delimited JSON.
 
 ## What a line holds
 

@@ -11,15 +11,13 @@ The crate is not published. Depend on it through git, pinned to a commit:
 board-types = { git = "https://github.com/crumbkit/board", rev = "<commit>" }
 ```
 
-It depends on serde and the serde-only core of
-[crumbkit-client](https://crates.io/crates/crumbkit-client), so this builds
-nothing else of Board. Move the pin to a newer commit for newer types; the
-compiler then shows what changed.
+It depends on serde alone, so this builds nothing else of Board. Move the pin
+to a newer commit for newer types; the compiler then shows what changed.
 
 | Type | Reads or writes |
 | --- | --- |
 | `Report<D>`, `Printed<D>` | the envelope of every report, or a report or the failure document, told apart by `schema` |
-| `Failure`, `Recovery`, `FieldValue` | `board/failure/v1` and each entry of a report's `failures`; re-exported from `crumbkit_client::failure`, where `Decimal`, the number a `FieldValue::Decimal` holds, also lives |
+| `Failure`, `Recovery`, `FieldValue`, `Decimal` | `board/failure/v1` and each entry of a report's `failures` |
 | `PutReport` | the data of `board/put-report/v3` |
 | `put_report_v2::PutReport` | the data of `board/put-report/v2`, which Board 0.2.0 and earlier print |
 | `File<R>` | each file in the data of `board/get-report/v2`; the default `R` skips records unread |
@@ -31,10 +29,7 @@ a failure and a record ignore fields they do not know, so a reader keeps
 working when Board adds one. A batch line refuses them, as Board does. A
 failure refuses what the failure schema forbids, such as a `null` optional
 field or a label line of 0, and reads a number with a fraction as
-`FieldValue::Decimal`. A program that also depends on crumbkit-client names
-the types through `board_types::crumbkit_client`, because a direct
-dependency on another version of crumbkit-client gives a second `Failure`
-type that does not match this one.
+`FieldValue::Decimal`.
 
 ```rust
 use board_types::{Printed, PutReport};

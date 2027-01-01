@@ -28,6 +28,7 @@ pub use kit::{Printer, TOOL};
 mod findings;
 mod foreign;
 mod get;
+mod headed;
 pub(crate) mod kit;
 mod log;
 mod page;
@@ -109,10 +110,6 @@ pub(crate) const LEAVES: &[Leaf] = &[
     Leaf::new(&["schemas", "show"])
         .document(SCHEMAS_SHOW)
         .effects(READS),
-    crate::self_commands::USAGE,
-    crate::self_commands::FIGURES,
-    crate::self_commands::RUNS,
-    crate::self_commands::EXPORT,
 ];
 
 /// A command that changes nothing.
@@ -147,10 +144,6 @@ pub const GOALS: Group = Group::new(
         Goal::new(
             "These commands describe Board's commands and documents",
             &["commands", "schemas"],
-        ),
-        Goal::new(
-            "These commands read Board's record of its own runs",
-            &["self"],
         ),
     ],
 );

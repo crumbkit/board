@@ -7,4 +7,3 @@
 - `docs/guide/exchange.md`: the request and reply files one board's agents leave in another board, and the boundary checks on both sides.
 - `docs/architecture.md`: boards, records, paths, links and mounts, the index, writes, codes, testing and performance.
 - `docs/plugins.md`: the plugin contract and how plugins are written.
-- `crates/board-cli/docs/commands.md`: every command with its arguments, examples and effects, generated from the help.
