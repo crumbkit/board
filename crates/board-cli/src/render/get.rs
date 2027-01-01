@@ -2,14 +2,15 @@
 
 use std::borrow::Cow;
 
-use board_model::{Code, LogicalPath, Object, Refusal};
+use board_model::{LogicalPath, Object, Refusal};
 use board_ops::{GetReport, ReadError};
 use crumbkit::help::Leaf;
-use crumbkit::{Batch, Bytes, Document, Headed, Row};
+use crumbkit::{Batch, Document, Row};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::headed::{Bytes, render_batch};
 use super::kit::{Printer, Refused};
 use super::location;
 use crate::report::Output;
@@ -24,8 +25,7 @@ others; the exit code is 1.
 each path refused, by `index`. A file has its location, blob, `text` or
 `base64`, `record` and `id`, or in their place a `code`.
 
-At most 10000 paths. Past 64 MiB of output, one board::output::over_budget
-names the paths `left_out`.
+At most 10000 paths.
 
 Without --fetch, get prints a board/attachment/v1 record and never reaches
 the store that holds its bytes.
@@ -36,29 +36,23 @@ Examples:
   board get /tasks/a /tasks/b /tasks/c --json
   board get /README.md";
 
-/// `get` of `paths`. Each file is read only while crumbkit has room for it
-/// in the run's budget of stdout, and the first always; crumbkit answers
-/// the paths after it with one `board::output::over_budget`. When the board
-/// could not be read at all, every path is answered with that one error.
-/// Each path's refusal passes through `behind`. Exit 1 when any path is
-/// refused.
+/// `get` of `paths`. When the board could not be read at all, every path is
+/// answered with that one error. Each path's refusal passes through `behind`.
+/// Exit 1 when any path is refused.
 pub fn get(
     printer: Printer,
     paths: &[LogicalPath],
     answers: Result<impl Iterator<Item = Result<GetReport, ReadError>>, ReadError>,
     behind: &dyn Fn(Refusal) -> Refusal,
 ) -> Output {
-    let mut room = printer.view.room(GET);
-    let mut batch = Batch::new(&["get"], "paths", paths);
     let (mut each, unread) = match answers {
         Ok(each) => (Some(each), None),
         Err(error) => (None, Some(error.refusal("get"))),
     };
+    let mut items = Vec::with_capacity(paths.len());
     for _ in paths {
         let answer = if let Some(refusal) = &unread {
             Err(refusal.clone())
-        } else if !room.has_room(&batch) {
-            break;
         } else {
             match each.as_mut().and_then(Iterator::next) {
                 Some(Ok(report)) => Ok(FileAnswer::new(report)),
@@ -66,21 +60,22 @@ pub fn get(
                 None => break,
             }
         };
-        batch.push(answer.map_err(Refused::new));
+        items.push(answer.map_err(Refused::new));
     }
-    let mut output = printer.noted(GET, batch, Vec::new());
-    if output.code != 0 && output.error.is_none() {
-        output.error = Some(Code::OutputOverBudget.as_str().to_owned());
-    }
-    output
+    render_batch(
+        printer,
+        GET,
+        paths,
+        items,
+        |file| file.shown.as_ref().unwrap_or(&file.content).as_slice(),
+        Vec::new(),
+    )
 }
 
 /// `get`'s document: each file read, and each path refused, and the text
 /// prints each file's bytes, after a header when there are several.
 const GET: Document<Batch<FileAnswer, Refused>> =
-    Document::new("board", "get-report", 2, "Each file asked for, or why not.")
-        .always_print_first()
-        .headed();
+    Document::new("board", "get-report", 2, "Each file asked for, or why not.");
 
 pub(super) const LEAF: Leaf = Leaf::new(&["get"]).document(GET);
 
@@ -137,12 +132,5 @@ impl FileAnswer {
 
 impl Row for FileAnswer {
     const COLUMNS: &'static [&'static str] = &[];
-}
-
-/// Board's text prints the stored bytes of every file, a record's too, with
-/// a JSON record's hidden characters as `\u` escapes.
-impl Headed for FileAnswer {
-    fn bytes(&self) -> Option<&Bytes> {
-        Some(self.shown.as_ref().unwrap_or(&self.content))
-    }
+    const WHOLE: bool = true;
 }

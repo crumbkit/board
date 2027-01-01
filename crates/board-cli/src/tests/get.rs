@@ -170,180 +170,9 @@ fn get_answers_at_most_max_limit_paths_and_refuses_one_more() {
 }
 
 #[test]
-fn get_help_names_the_budget_and_the_path_limit_the_cli_uses() {
-    let budget = format!("{} MiB", render::BUDGET >> 20);
-    assert_eq!(render::BUDGET % (1 << 20), 0);
-    assert!(render::GET_HELP.contains(&budget), "{budget}");
+fn get_help_names_the_path_limit_the_cli_uses() {
     let paths = format!("At most {} paths", board_ops::MAX_LIMIT);
     assert!(render::GET_HELP.contains(&paths), "{paths}");
-}
-
-/// `paths`, each read from `scenario` and rendered as `board get` renders
-/// them, within `budget` bytes of output.
-fn rendered(scenario: &Scenario, paths: &[&str], format: bool, budget: usize) -> Output {
-    let board = board_ops::Board::open(scenario.workdir(), None).unwrap();
-    let paths: Vec<LogicalPath> = paths.iter().map(|path| path.parse().unwrap()).collect();
-    render::get(
-        Printer::of(format, budget, &["get"]),
-        &paths,
-        board.get_each(&paths),
-        &std::convert::identity,
-    )
-}
-
-/// The 1,200 bytes of each file `three_files` writes: crumbkit refuses a
-/// budget under 1,024 bytes, so each file takes more than that.
-fn file() -> String {
-    format!("{}\n", "x".repeat(1199))
-}
-
-/// A board holding /a.md, /b.md and /c.md, each [`file`].
-fn three_files() -> Scenario {
-    let scenario = board();
-    for name in ["a", "b", "c"] {
-        scenario.write(&format!("{name}.md"), Item::File(&file()));
-    }
-    scenario
-}
-
-#[test]
-fn get_prints_each_file_that_fits_in_its_budget_and_always_the_first() {
-    let scenario = three_files();
-    let codes = |budget: usize| -> (Vec<u8>, Option<String>) {
-        let ran = rendered(&scenario, &["/a.md", "/b.md", "/c.md"], false, budget);
-        (ran.stdout, ran.error)
-    };
-    // `==> /a.md <==\n` and the file are 1,214 bytes, and each later file
-    // 1,215 more, with the blank line before its header.
-    let headed = |name: &str| format!("\n==> /{name}.md <==\n{}", file());
-    let first = headed("a")[1..].to_owned();
-    let two = first.clone() + &headed("b");
-    let three = two.clone() + &headed("c");
-    let over = Some("board::output::over_budget".to_owned());
-    assert_eq!(
-        codes(3644),
-        (three.into_bytes(), None),
-        "3,644 bytes fit in 3,644"
-    );
-    assert_eq!(
-        codes(3643),
-        (two.clone().into_bytes(), over.clone()),
-        "the third file passes 3,643 by one byte"
-    );
-    assert_eq!(
-        codes(2429),
-        (two.into_bytes(), over.clone()),
-        "two files reach 2,429, so the third is not read"
-    );
-    assert_eq!(
-        codes(1024),
-        (first.into_bytes(), over),
-        "the first path is always read, even past the budget"
-    );
-}
-
-#[test]
-fn a_path_after_the_budget_is_spent_is_answered_with_its_error_in_its_slot_and_fails_the_run() {
-    let scenario = three_files();
-    let paths = ["/a.md", "/b.md", "/c.md"];
-    let refused = rendered(&scenario, &paths, false, 2429);
-    assert_eq!(
-        (refused.code, refused.error.as_deref()),
-        (1, Some("board::output::over_budget"))
-    );
-    assert_eq!(
-        text(&refused.stderr),
-        "error: 1 more answer did not fit in the output budget of 2429 bytes\n\
-         \x20 help:  run `board get /c.md`\n\
-         \x20 code:  board::output::over_budget\n"
-    );
-    // Room for the first answer and the failure that leaves the other two
-    // out, but not for /b.md's file.
-    let budget = rendered(&scenario, &paths[..1], true, usize::MAX)
-        .stdout
-        .len()
-        + 300;
-    let report = json(&rendered(&scenario, &paths, true, budget));
-    assert_eq!(report["data"].as_array().map(Vec::len), Some(1));
-    assert_eq!(report["data"][0]["text"], file());
-    let over = &report["failures"][0];
-    assert_eq!(over["code"], "board::output::over_budget");
-    assert_eq!(over["fields"]["budget"], budget);
-    assert_eq!(
-        over["fields"]["left_out"],
-        serde_json::json!(["/b.md", "/c.md"])
-    );
-    assert_eq!(over["fields"]["left_out_from"], 1);
-    assert_eq!(over["recovery"]["call"], "board get <PATH>...");
-}
-
-/// crumbkit reruns the caller's own words with the paths left out, so the
-/// recovery keeps `-C` and `--json`, and the line text prints runs. Words
-/// that do not hold the paths fall back to the command alone.
-#[test]
-fn an_over_budget_get_recovers_with_the_callers_flags_and_without_its_words_names_the_command() {
-    let scenario = three_files();
-    scenario.write("sub/keep.md", Item::File("k"));
-    let board = board_ops::Board::open(scenario.workdir(), None).unwrap();
-    let paths = ["/a.md", "/b.md", "/c.md"];
-    let asked: Vec<LogicalPath> = paths.iter().map(|path| path.parse().unwrap()).collect();
-    let ran = |json: bool, budget: usize, words: &[&str]| {
-        let printer = Printer::of(json, budget, words);
-        render::get(
-            printer,
-            &asked,
-            board.get_each(&asked),
-            &std::convert::identity,
-        )
-    };
-    let budget = rendered(&scenario, &paths[..1], true, usize::MAX)
-        .stdout
-        .len()
-        + 300;
-    let typed = ["-C", "sub", "get", "/a.md", "/b.md", "/c.md", "--json"];
-    assert_eq!(
-        json(&ran(true, budget, &typed))["failures"][0]["recovery"],
-        serde_json::json!({
-            "kind": "run",
-            "call": "board -C sub get <PATH>... --json",
-            "all": "left_out",
-        })
-    );
-    let bare = json(&ran(true, budget, &["get"]));
-    assert_eq!(
-        bare["failures"][0]["recovery"]["call"],
-        "board get <PATH>..."
-    );
-    let typed = ["-C", "sub", "get", "/a.md", "/b.md", "/c.md"];
-    assert_eq!(
-        super::hint_of(&ran(false, 2429, &typed)),
-        "run `board -C sub get /c.md`"
-    );
-    let rerun = super::board_in(scenario.workdir(), &["-C", "sub", "get", "/c.md"]);
-    assert_eq!((rerun.code, rerun.stdout), (0, file().into_bytes()));
-}
-
-#[test]
-fn the_budget_counts_the_json_a_file_prints_so_escaped_bytes_spend_more_of_it() {
-    let scenario = board();
-    scenario
-        .write("p.md", Item::File(&"a".repeat(800)))
-        .write("c.md", Item::Bytes(&[1; 800]))
-        .write("z.md", Item::File("z"));
-    // The plain file and /z.md, as JSON, are the budget, so both print. The
-    // control bytes are as many, but each prints as the six bytes
-    // `\u0001`, which spend the budget.
-    let budget = rendered(&scenario, &["/p.md", "/z.md"], true, usize::MAX)
-        .stdout
-        .len();
-    let plain = rendered(&scenario, &["/p.md", "/z.md"], true, budget);
-    assert_eq!((plain.code, plain.error), (0, None));
-    let escaped = rendered(&scenario, &["/c.md", "/z.md"], true, budget);
-    assert_eq!(
-        (escaped.code, escaped.error.as_deref()),
-        (1, Some("board::output::over_budget"))
-    );
-    assert_eq!(answers(&escaped)[0]["text"], "\u{1}".repeat(800));
 }
 
 #[test]
@@ -359,7 +188,7 @@ fn a_board_that_cannot_be_read_answers_every_path_with_its_one_error() {
         Err(ReadError::Git { source })
     };
     let ran = render::get(
-        Printer::of(true, 1 << 20, &["get"]),
+        Printer::of(true, &["get"]),
         &paths,
         failed(),
         &std::convert::identity,
@@ -372,7 +201,7 @@ fn a_board_that_cannot_be_read_answers_every_path_with_its_one_error() {
     );
     assert_eq!(failures[0]["code"], failures[1]["code"]);
     let ran = render::get(
-        Printer::of(false, 1 << 20, &["get"]),
+        Printer::of(false, &["get"]),
         &paths,
         failed(),
         &std::convert::identity,

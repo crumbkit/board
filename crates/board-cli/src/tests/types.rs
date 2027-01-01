@@ -390,15 +390,3 @@ fn what_put_and_get_print_reads_through_board_types_and_writes_back_the_same_jso
     assert_eq!(failures[0].code, "board::path::not_found");
     assert_eq!(serde_json::to_value(&read).unwrap(), printed);
 }
-
-/// Checks that `failure`, a failure document or an entry of a report's
-/// `failures`, reads into board-types and writes back the same JSON.
-pub(super) fn round_trips(failure: &Value) {
-    let read: Failure = serde_json::from_value(failure.clone())
-        .unwrap_or_else(|error| panic!("{failure} does not read as a failure: {error}"));
-    let mut written = serde_json::to_value(read).unwrap();
-    if let Some(schema) = failure.get("schema") {
-        written["schema"] = schema.clone();
-    }
-    assert_eq!(&written, failure);
-}

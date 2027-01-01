@@ -1,3 +1,0 @@
-STATE    NAME   PATH
-missing  evals  skills/evals
-missing  tasks  skills/tasks

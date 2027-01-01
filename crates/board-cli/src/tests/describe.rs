@@ -48,10 +48,6 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("commands list", &[], &[]),
     ("schemas list", &[], &[]),
     ("schemas show", &[], &["board/check-report/v3"]),
-    ("self usage", &[], &[]),
-    ("self figures list", &[], &[]),
-    ("self runs list", &[], &[]),
-    ("self runs export", &[], &[]),
 ];
 
 /// The leaves whose JSON already holds every field, because they print
@@ -546,23 +542,6 @@ fn no_input_before_the_command_is_admitted_and_a_misspelling_is_refused() {
     );
     assert_eq!(refused.code, 2, "{}", text(&refused.stderr));
     assert_eq!(json(&refused)["code"], "board::cli::usage");
-}
-
-#[test]
-fn every_command_matches_the_checked_in_command_reference() {
-    // The reference describes `call` alone, so the check runs Board outside
-    // any board, where `commands list` lists no plugin's capabilities. Its
-    // test runs in this repository, whose board enables controls.
-    let outside = Scenario::new();
-    let script = format!(
-        "#!/bin/sh\ncd '{}' && exec '{}' \"$@\"\n",
-        outside.path(),
-        super::help::binary()
-    );
-    outside.write("bin/board", Item::Executable(&script));
-    let binary = outside.workdir().join("bin/board");
-    let reference = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/commands.md");
-    crumbkit_test::check_command_reference(binary.to_str().unwrap(), reference);
 }
 
 /// A plugin installed beside the built-in ones, with one capability that

@@ -1,7 +1,7 @@
 //! The envelope every `board --json` report prints, and the failure
 //! document `board/failure/v1`, in the shape crumbkit prints them.
 
-use crumbkit_client::failure::Failure;
+use crate::failure::Failure;
 use serde::de;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 

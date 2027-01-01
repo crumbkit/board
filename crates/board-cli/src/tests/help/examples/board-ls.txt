@@ -1,8 +1,0 @@
-/:
-directory /.board/
-file ok /README.md
-directory /notes/
-directory /plugins/
-directory /projects/
-directory /tasks/
-directory /vendor/

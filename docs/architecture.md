@@ -286,10 +286,8 @@ as before. Pointers inside mounted boards are not compared.
 
 ## Commands
 
-[crates/board-cli/docs/commands.md](../crates/board-cli/docs/commands.md)
-lists every command with its arguments, examples and effects. It is
-generated from the help, and a test fails when the two differ.
-[architecture/index.md](architecture/index.md) says how `refs` reads
+`board commands list` lists every command with its arguments, examples and
+effects. [architecture/index.md](architecture/index.md) says how `refs` reads
 references, Writes covers `put` and `rm`, and docs/plugins.md covers
 `call`.
 
@@ -398,5 +396,4 @@ The index keeps each source's decision under a key of what it
 depends on, so a warm query reads it instead of deciding again
 ([architecture/performance/warm/decisions.md](architecture/performance/warm/decisions.md)).
 Each run appends one line saying what it ran and how long it took to a
-usage log in the user's state directory, which `board self usage` and the
-other `self` commands read back ([architecture/usage-log.md](architecture/usage-log.md)).
+usage log in the user's state directory ([architecture/usage-log.md](architecture/usage-log.md)).

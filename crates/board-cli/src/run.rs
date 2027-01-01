@@ -285,9 +285,6 @@ Examples:
     /// Describe the JSON documents that Board prints.
     #[command(subcommand, after_help = crate::describe::SCHEMAS_HELP)]
     Schemas(crate::describe::SchemasCommand),
-    /// Review Board's own use, from its usage log.
-    #[command(name = "self", subcommand, after_help = crate::self_commands::HELP)]
-    SelfCommand(crate::self_commands::SelfCommand),
 }
 
 impl Command {
@@ -418,9 +415,6 @@ fn run_command(
     if let Command::Skills(_) = cli.command {
         return unopened(&cli, context, printer, None);
     }
-    if let Command::SelfCommand(command) = &cli.command {
-        return crate::self_commands::run(command, printer);
-    }
     let base = cli.personal.then(|| context.personal());
     let base = base.unwrap_or_else(|| Ok(context.start.clone()));
     let start = base.and_then(|base| entered(&base, &cli.directories));
@@ -535,11 +529,7 @@ fn command(
     }
     match command {
         // `run` takes these before this match: init and skills open no board.
-        Command::Init(_)
-        | Command::Commands(_)
-        | Command::Schemas(_)
-        | Command::Skills(_)
-        | Command::SelfCommand(_) => {
+        Command::Init(_) | Command::Commands(_) | Command::Schemas(_) | Command::Skills(_) => {
             unreachable!()
         }
         Command::Check { path, shown, page } => crate::plugin::check(
@@ -568,7 +558,7 @@ fn command(
             lookup::refs(printer, board, context, &asked, &paths, &behind)
         }
         Command::Query { sql, page } => {
-            let budget = Some(render::rows_budget(printer.view.budget()));
+            let budget = Some(render::rows_budget(render::BUDGET));
             let limit = page.limit().unwrap_or(usize::MAX);
             match board.query(&sql, limit, budget, cache) {
                 Ok(report) => render::query(printer, &report),

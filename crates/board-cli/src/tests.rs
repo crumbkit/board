@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use board_model::{BINARY_NAME, Code, Fields, LogicalPath, ObjectId};
-use board_scenario::seed::{Exhibit, NOT_CHECKED, NOT_REPRODUCED, Seed, mount_of};
+use board_scenario::seed::{Exhibit, NOT_CHECKED, Seed, mount_of};
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
@@ -2724,7 +2724,6 @@ mod plugin_starlark;
 mod plugins;
 mod put_warning;
 mod query;
-mod recoveries;
 mod refs;
 mod refused;
 mod relative;

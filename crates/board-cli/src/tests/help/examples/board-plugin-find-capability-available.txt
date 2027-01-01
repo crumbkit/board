@@ -1,1 +1,0 @@
-tasks.available disabled List the open tasks that can be started now, then those due within 7 days, the stale ones, those an owner holds and those without a context, from the repos the caller's remote chooses, at the commits their mounts pin. `tasks.sync` fetches newer ones.

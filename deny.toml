@@ -48,8 +48,8 @@ deny = [
     { crate = "nix", wrappers = ["process-wrap", "rustyline"] },
     # board-plugin's process module runs plugin, signer and built-in children
     # and forwards signals through crumbkit-process; board-tree's transport
-    # module runs git through it.
-    { crate = "crumbkit-process", wrappers = ["board-plugin", "board-tree"] },
+    # module runs git through it; crumbkit-usage calls is_signal_ignored.
+    { crate = "crumbkit-process", wrappers = ["board-plugin", "board-tree", "crumbkit-usage"] },
     { crate = "jsonschema-regex", wrappers = ["board-validate", "jsonschema"] },
     # Board signs and verifies nothing, so no crate that signs or verifies
     # may enter the graph.
