@@ -186,10 +186,9 @@ impl Repositories {
     /// mounted commit's trees that `cache` does not hold are stored in it,
     /// then walked from it. A repository that several pointers name is
     /// opened once. A source whose pointers `cache` lists is walked only
-    /// when `scope` reaches it. When `skip_kept` is true, such a source is
-    /// also not walked when its decision is kept, even when `scope` holds
-    /// only part of it: its kept rows are read and filtered instead. `build`
-    /// names the code that decides, for the keys. With an empty
+    /// when `scope` reaches it and its decision is not kept (even when `scope`
+    /// holds only part of it: its kept rows are read and filtered instead).
+    /// `build` names the code that decides, for the keys. With an empty
     /// `build`, nothing is read from or stored in the cache's pointer lists
     /// or kept decisions.
     pub fn walk_mounts<C: Cache>(
@@ -197,18 +196,18 @@ impl Repositories {
         entries: &[Entry],
         facts: &C::Facts,
         cache: &mut C,
-        (build, skip_kept): (&str, bool),
+        build: &str,
         scope: Option<&LogicalPath>,
     ) -> Result<Reached<C::Facts>, C::Error> {
         let held = held(entries, &|path| C::is_pointer(facts, path));
-        self.walk_mounts_held(held, cache, (build, skip_kept), scope)
+        self.walk_mounts_held(held, cache, build, scope)
     }
 
     pub fn walk_mounts_held<C: Cache>(
         &self,
         held: Vec<Held>,
         cache: &mut C,
-        (build, skip_kept): (&str, bool),
+        build: &str,
         scope: Option<&LogicalPath>,
     ) -> Result<Reached<C::Facts>, C::Error> {
         let mut reached = Reached {
@@ -289,8 +288,7 @@ impl Repositories {
             let states = reached.scopes.get(&Source::Commit(mounted.commit));
             mounted.whole = states.is_some_and(|states| states.contains(&None));
             let wanted = states.is_some();
-            let skip = skip_kept && mounted.kept;
-            if mounted.walked.is_none() && wanted && !skip {
+            if mounted.walked.is_none() && wanted && !mounted.kept {
                 let opened = self.open_at(&mounted.repository)?;
                 let (entries, facts, absent) =
                     walk(&opened, mounted.commit, mounted.root, &mounted.route, cache)?;

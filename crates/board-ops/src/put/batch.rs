@@ -123,6 +123,13 @@ impl Board {
         self.put_lines(lines, wait, draw)
     }
 
+    /// Writes `values` in one commit as [`Board::put_batch`] does, without
+    /// serialising each JSON value to text and parsing it back.
+    pub(crate) fn put_batch_values(&self, values: &[Value]) -> Result<PutReport, PutError> {
+        let lines = Self::read_values(values)?;
+        self.put_lines(lines, LOCK_WAIT, &mut drawn())
+    }
+
     /// Writes `lines` in one commit as [`Board::put_batch_named`] says.
     fn put_lines(
         &self,
@@ -176,15 +183,15 @@ impl Board {
         }
     }
 
-    /// Checks the lines of `input` as [`Board::put_batch`] does before it
+    /// Checks `values` as [`Board::put_batch_values`] does before it
     /// writes: every line, and every expect and removed blob against the
     /// working tree, with the same refusals; and writes nothing. It takes
     /// the board's lock for the check, and must run as a plugin, as
     /// [`Board::put_batch`] must. A
     /// batch that crosses a mount is refused, since it would be checked in
     /// the mounted board.
-    pub(crate) fn check_batch(&self, input: &mut dyn BufRead) -> Result<(), PutError> {
-        let lines = Self::read_lines(input)?;
+    pub(crate) fn check_batch_values(&self, values: &[Value]) -> Result<(), PutError> {
+        let lines = Self::read_values(values)?;
         let lock = self.repositories().lock(LOCK_WAIT)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let checked = self.check_lines(&lock, &mut view, lines, &mut Schemas::default())?;
@@ -532,18 +539,39 @@ impl Board {
         }))
     }
 
-    /// Reads one batch line.
+    /// Converts already-parsed JSON batch `values` into numbered batch lines.
+    fn read_values(values: &[Value]) -> Result<Vec<ReadLine>, PutError> {
+        if values.len() > MAX_BATCH_LINES {
+            return Err(PutError::TooManyLines);
+        }
+        let mut lines = Vec::with_capacity(values.len());
+        for (index, value) in values.iter().enumerate() {
+            let number = index + 1;
+            lines.push(match Self::parse_value(value.clone()) {
+                Ok(parsed) => Ok((number, parsed)),
+                Err(error) => Err(Lined::new(number, error.code(), &error, error.fields())),
+            });
+        }
+        Ok(lines)
+    }
+
+    /// Reads one batch line from JSON bytes.
     fn parse_line(line: &[u8]) -> Result<Line, PutError> {
+        let value = parse_json(line).map_err(|error| PutError::Line {
+            code: error.code(),
+            reason: error.to_string(),
+        })?;
+        Self::parse_value(value)
+    }
+
+    /// Parses one batch line from a JSON [`Value`].
+    fn parse_value(mut value: Value) -> Result<Line, PutError> {
         let invalid = |reason: String| PutError::Line {
             code: Code::PutInvalid,
             reason: format!(
                 "the line is not {{path, expect, record}}, {{path, expect, text}}, {{path, expect, remove}} or {{new, record}}: {reason}"
             ),
         };
-        let mut value = parse_json(line).map_err(|error| PutError::Line {
-            code: error.code(),
-            reason: error.to_string(),
-        })?;
         let strict = match value.as_object_mut().and_then(|line| line.remove("strict")) {
             None | Some(Value::Bool(false)) => false,
             Some(Value::Bool(true)) => true,

@@ -35,7 +35,7 @@ fn tracked() -> (Scenario, tempfile::TempDir) {
     let cache = tempfile::tempdir().unwrap();
     let board = open(&scenario);
     let index = board.index(Some(cache.path())).unwrap();
-    board.snapshot(index, None, Need::REPORT).unwrap();
+    board.snapshot(index, None, Need::Check).unwrap();
     (scenario, cache)
 }
 
@@ -85,7 +85,7 @@ fn locked(
     let index = board.index(Some(cache)).unwrap();
     let (returned, holder) = hold_lock(&board, cache, hold);
     let started = Instant::now();
-    let report = board.snapshot(index, None, Need::REPORT).unwrap().report;
+    let report = board.snapshot(index, None, Need::Check).unwrap().report;
     let took = started.elapsed();
     // A holder that holds for a fixed time has stopped listening.
     returned.send(()).unwrap_or(());
@@ -183,7 +183,7 @@ fn a_second_run_waits_for_a_new_index_s_first_build_and_answers_from_the_file() 
         first.decide(Vec::new()).unwrap();
     });
     let started = Instant::now();
-    let report = board.snapshot(index, None, Need::REPORT).unwrap().report;
+    let report = board.snapshot(index, None, Need::Check).unwrap().report;
     let took = started.elapsed();
     built.join().unwrap();
     assert_eq!(report.memory, None, "it answered from the file");

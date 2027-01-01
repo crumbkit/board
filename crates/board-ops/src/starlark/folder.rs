@@ -10,10 +10,10 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 use board_model::{CapabilityName, RecordType, parse_json};
 use board_plugin::Manifest;
 use board_validate::Schema;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use super::load::Shipped;
-use super::run::{Offered, run_shipped};
+use super::load::{Shipped, shipped_code};
+use super::run::call_loaded;
 use crate::{Host, Plugin, PluginError};
 
 pub(super) struct Cache<K, V>(OnceLock<RwLock<HashMap<K, V>>>);
@@ -86,24 +86,16 @@ impl Plugin for Folder {
         input: Value,
     ) -> Result<Value, PluginError> {
         let manifest = self.cached_manifest();
-        let Some(code) = self.code else {
-            return Err(PluginError {
-                code: format!("{}::run::no_code", manifest.name),
-                message: format!(
-                    "{} ships no main.star, so it runs no capability {capability}",
-                    manifest.name
-                ),
-                fields: Map::new(),
-                hint: None,
-            });
-        };
-        let found = (manifest.capabilities.iter()).find(|offered| offered.name == *capability);
-        let offered = Offered {
-            timeout: found.and_then(|offered| offered.timeout),
-            output: found.map(|offered| &offered.output),
-            programs: Some(&manifest.programs),
-        };
-        run_shipped(host, code, (capability.as_str(), &input), offered)
+        let loaded = self.code.map(shipped_code);
+        let shipped: &[&Shipped] = self.code.as_slice();
+        call_loaded(
+            host,
+            &manifest,
+            loaded.as_ref().map(|code| (code, shipped)),
+            (capability, &input),
+            Some(&manifest.programs),
+            true,
+        )
     }
 
     fn starlark(&self) -> Option<&'static Shipped> {

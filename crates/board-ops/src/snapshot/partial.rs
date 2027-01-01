@@ -108,16 +108,15 @@ impl Board {
     }
 
     /// The working tree's slot and what it holds, when its decision has a
-    /// key ([`Board::worktree_key`]). When `skip_held_details` is true and
-    /// the slot already holds this tree's key, skips decoding the stored
-    /// slot's directories and formatting the new ones.
+    /// key ([`Board::worktree_key`]). When the slot already holds this tree's
+    /// key, skips decoding the stored slot's directories and formatting the
+    /// new ones.
     pub(super) fn slotted(
         &self,
         writer: &Writer,
         mounts: &Mounts,
         (entries, listings): (&[Entry], &Listings),
         head: Option<ObjectId>,
-        skip_held_details: bool,
     ) -> Result<Option<Slotted>, RefreshError> {
         let Some((key, crossings)) = self.worktree_key(mounts, (entries, listings), head) else {
             return Ok(None);
@@ -128,8 +127,7 @@ impl Board {
             repository: self.repository().path().to_path_buf(),
             source: Source::WorkingTree,
         };
-        let matched = writer.slot_key(&slot)?.as_deref() == Some(key_hex.as_str());
-        if matched && skip_held_details {
+        if writer.slot_key(&slot)?.as_deref() == Some(key_hex.as_str()) {
             return Ok(Some(Slotted {
                 slot,
                 crossings,
@@ -163,11 +161,10 @@ impl Board {
                 .collect(),
         };
         let kept = writer.slot(&slot)?;
-        let same_key = kept.as_ref().is_some_and(|kept| kept.key == now.key);
         Ok(Some(Slotted {
             slot,
             crossings,
-            held: same_key,
+            held: false,
             kept,
             now,
             board,

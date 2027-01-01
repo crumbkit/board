@@ -111,11 +111,11 @@ fn mounting() -> (Scenario, Scenario) {
 }
 
 /// Walks the mounts of `board`'s working tree as the build `test`.
-fn walk_mounts(board: &Scenario, cache: &mut Memory, skip_kept: bool) -> Reached<Facts> {
+fn walk_mounts(board: &Scenario, cache: &mut Memory) -> Reached<Facts> {
     let entries = board.open().walk(&Source::WorkingTree).unwrap();
     let facts = Facts::from(["m.json".to_owned()]);
     (board.repositories())
-        .walk_mounts(&entries, &facts, cache, ("test", skip_kept), None)
+        .walk_mounts(&entries, &facts, cache, "test", None)
         .unwrap()
 }
 
@@ -123,14 +123,14 @@ fn walk_mounts(board: &Scenario, cache: &mut Memory, skip_kept: bool) -> Reached
 fn a_walk_that_skips_kept_sources_walks_a_listed_source_only_when_its_decision_is_not_kept() {
     let (board, _library) = mounting();
     let mut cache = Memory::default();
-    let first = walk_mounts(&board, &mut cache, true);
+    let first = walk_mounts(&board, &mut cache);
     assert!(
         first.sources[0].walked.is_some(),
         "an unlisted source is walked"
     );
     for (kept, walked) in [(true, false), (false, true)] {
         cache.kept = kept;
-        let reached = walk_mounts(&board, &mut cache, true);
+        let reached = walk_mounts(&board, &mut cache);
         assert_eq!(reached.sources[0].kept, kept);
         assert_eq!(reached.sources[0].walked.is_some(), walked, "kept: {kept}");
     }
@@ -148,7 +148,7 @@ fn a_source_whose_pointer_cannot_be_read_keeps_no_pointer_list_and_no_key_and_it
         }
         let mut cache = Memory::default();
         cache.pointing.insert("p.json".to_owned());
-        let reached = walk_mounts(&board, &mut cache, false);
+        let reached = walk_mounts(&board, &mut cache);
         assert_eq!(reached.sources[0].key.is_some(), kept, "lost: {lost}");
         let listed = cache.pointers.contains_key(&reached.sources[0].scan);
         assert_eq!(listed, kept, "lost: {lost}");
@@ -159,14 +159,13 @@ fn a_source_whose_pointer_cannot_be_read_keeps_no_pointer_list_and_no_key_and_it
 fn a_second_walk_opens_no_mounted_repository_and_finds_what_the_first_found() {
     let (board, _library) = mounting();
     let mut cache = Memory::default();
-    let first = walk_mounts(&board, &mut cache, false);
+    let first = walk_mounts(&board, &mut cache);
     // A kept decision, so the second walk need not walk the source.
     cache.kept = true;
     let repositories = board.repositories();
     let entries = board.open().walk(&Source::WorkingTree).unwrap();
     let facts = Facts::from(["m.json".to_owned()]);
-    let second =
-        (repositories.walk_mounts(&entries, &facts, &mut cache, ("test", true), None)).unwrap();
+    let second = (repositories.walk_mounts(&entries, &facts, &mut cache, "test", None)).unwrap();
     assert_eq!(repositories.opened(), 0);
     assert_eq!(second.points, first.points);
     assert_eq!(second.sources[0].repository, first.sources[0].repository);
@@ -187,14 +186,9 @@ fn a_walk_reaches_a_mount_read_at_a_checkout_at_that_commit_and_its_twin_at_its_
                 commit: head,
             });
         }
-        let walked = (repositories.walk_mounts(
-            &entries,
-            &facts,
-            &mut Memory::default(),
-            ("test", false),
-            None,
-        ))
-        .unwrap();
+        let walked =
+            (repositories.walk_mounts(&entries, &facts, &mut Memory::default(), "test", None))
+                .unwrap();
         let commits: Vec<ObjectId> = walked
             .sources
             .iter()
@@ -276,7 +270,7 @@ impl Triangle {
         let facts = Facts::from(["b.json".to_owned(), "c.json".to_owned()]);
         let repositories = self.board.repositories();
         let reached = repositories
-            .walk_mounts(&entries, &facts, &mut cache, ("test", false), None)
+            .walk_mounts(&entries, &facts, &mut cache, "test", None)
             .unwrap();
         (reached, repositories.opened())
     }
@@ -378,7 +372,7 @@ fn two_boards_that_mount_each_other_at_successive_commits_are_each_walked_once()
     let entries = a.open().walk(&Source::WorkingTree).unwrap();
     let facts = Facts::from(["peer.json".to_owned()]);
     let reached = (a.repositories())
-        .walk_mounts(&entries, &facts, &mut cache, ("test", false), None)
+        .walk_mounts(&entries, &facts, &mut cache, "test", None)
         .unwrap();
     assert_eq!(routes(&reached), [("/peer".to_owned(), b2)]);
     assert_eq!(peer(&reached, b2), Err(Code::MountCycle));
@@ -413,13 +407,7 @@ fn a_pointer_rewritten_after_the_walk_is_a_mount_at_its_new_pin() {
     board.write("m.json", Item::File(&mount_of(&library.path(), newer)));
     let facts = Facts::from(["m.json".to_owned()]);
     let reached = (board.repositories())
-        .walk_mounts(
-            &entries,
-            &facts,
-            &mut Memory::default(),
-            ("test", false),
-            None,
-        )
+        .walk_mounts(&entries, &facts, &mut Memory::default(), "test", None)
         .unwrap();
     assert_eq!(routes(&reached), [("/m".to_owned(), newer)]);
 }
@@ -436,7 +424,7 @@ fn a_warm_run_reads_no_mount_record_whose_blob_is_unchanged() {
     let mut cache = Memory::default();
     let walk = |cache: &mut Memory| {
         (board.repositories())
-            .walk_mounts(&entries, &facts, cache, ("test", false), None)
+            .walk_mounts(&entries, &facts, cache, "test", None)
             .unwrap()
     };
     assert_eq!(routes(&walk(&mut cache)), [("/m".to_owned(), commit)]);
@@ -454,7 +442,7 @@ fn a_rewritten_mount_record_is_read_again_and_its_new_commit_used() {
     let walk = |cache: &mut Memory| {
         let entries = board.open().walk(&Source::WorkingTree).unwrap();
         (board.repositories())
-            .walk_mounts(&entries, &facts, cache, ("test", false), None)
+            .walk_mounts(&entries, &facts, cache, "test", None)
             .unwrap()
     };
     let first = library.head().unwrap().id;
@@ -480,8 +468,7 @@ fn walk_twice_mounted(board: &Scenario, cache: &mut Memory) -> (Reached<Facts>, 
     let entries = board.open().walk(&Source::WorkingTree).unwrap();
     let facts = Facts::from(["m.json".to_owned(), "n.json".to_owned()]);
     let repositories = board.repositories();
-    let reached =
-        (repositories.walk_mounts(&entries, &facts, cache, ("test", true), None)).unwrap();
+    let reached = (repositories.walk_mounts(&entries, &facts, cache, "test", None)).unwrap();
     (reached, repositories.stamped(), repositories.opened())
 }
 
@@ -529,9 +516,9 @@ fn a_source_walked_again_while_its_repository_still_lacks_a_blob_keeps_its_objec
         unknown: Facts::from(["q.json".to_owned()]),
         ..Memory::default()
     };
-    let first = walk_mounts(&board, &mut cache, false);
+    let first = walk_mounts(&board, &mut cache);
     assert!(first.sources[0].walked.is_some(), "nothing listed yet");
-    let second = walk_mounts(&board, &mut cache, false);
+    let second = walk_mounts(&board, &mut cache);
     let mounted = &second.sources[0];
     assert!(mounted.walked.is_some(), "walked again");
     assert!(mounted.objects.is_some(), "the blob is still lacking");
