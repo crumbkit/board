@@ -105,9 +105,9 @@ pub struct Environment {
     pub check: Option<OsString>,
     /// Every variable Board inherited, which a capability's `env` may name.
     pub inherited: Inherited,
-    /// The gitleaks `board put` runs: `board_ops::gitleaks::TRUSTED` on the
-    /// command line, which no variable moves, or a test's scratch program.
-    /// No plugin inherits it.
+    /// The gitleaks `board sync`, `board put --file` to a store and plugins' `host.gitleaks()` run:
+    /// `board_ops::gitleaks::TRUSTED` on the command line, which no variable moves, or a test's
+    /// scratch program. No plugin inherits it.
     pub gitleaks: Option<OsString>,
 }
 

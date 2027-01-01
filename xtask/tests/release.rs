@@ -1,13 +1,14 @@
-//! A release's install check runs `board put`, which runs gitleaks from
-//! Homebrew's fixed prefix (`board_ops::gitleaks::TRUSTED`), so every job
-//! that runs `bin/install-check` installs gitleaks first, and
-//! `bin/install-gitleaks` builds gitleaks from a pinned source archive and
-//! installs it to that prefix on every platform a release builds for.
+//! Board runs gitleaks only from Homebrew's fixed prefix
+//! (`board_ops::gitleaks::TRUSTED`), so `bin/install-gitleaks`, which CI and
+//! the slow lane run before the tests that scan, builds gitleaks from a
+//! pinned source archive and installs it to that prefix on every platform
+//! Board is built for. The `release` job needs the `ci` job, so a tag is
+//! released only after ci.yml passed on it.
 
 use std::path::{Path, PathBuf};
 
-/// The directory `TRUSTED` names for each `uname -s`/`uname -m` pair a
-/// release builds on.
+/// The directory `TRUSTED` names for each `uname -s`/`uname -m` pair Board
+/// is built for.
 const TRUSTED_DIRECTORIES: &[(&str, &str)] = &[
     ("Darwin/arm64", "/opt/homebrew/bin"),
     ("Linux/aarch64", "/home/linuxbrew/.linuxbrew/bin"),
@@ -20,46 +21,6 @@ fn root() -> PathBuf {
 
 fn read(relative: &str) -> std::io::Result<String> {
     std::fs::read_to_string(root().join(relative))
-}
-
-/// The names of the jobs in `workflow` that run `bin/install-check` with no
-/// earlier step that runs `bin/install-gitleaks`. A job starts at a line
-/// indented by two spaces under `jobs:`; comment lines are skipped.
-///
-/// This reads the workflow's lines and does not parse YAML: it handles the
-/// block style the repository's workflows use and would miss a job written
-/// in flow style, which none is.
-fn jobs_checking_without_gitleaks(workflow: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut in_jobs = false;
-    let mut job: Option<(String, bool)> = None;
-    for line in workflow.lines() {
-        if line.trim_start().starts_with('#') {
-            continue;
-        }
-        if !line.starts_with(' ') && !line.is_empty() {
-            in_jobs = line.trim_end() == "jobs:";
-            job = None;
-            continue;
-        }
-        if !in_jobs {
-            continue;
-        }
-        let indent = line.len() - line.trim_start().len();
-        if indent == 2 && line.trim_end().ends_with(':') {
-            job = Some((line.trim().trim_end_matches(':').to_owned(), false));
-            continue;
-        }
-        let Some((name, installed)) = job.as_mut() else {
-            continue;
-        };
-        if line.contains("bin/install-gitleaks") {
-            *installed = true;
-        } else if line.contains("bin/install-check") && !*installed && !found.contains(name) {
-            found.push(name.clone());
-        }
-    }
-    found
 }
 
 /// The platforms of `expected` whose arm in `script`'s case is missing or
@@ -107,53 +68,6 @@ fn source_build_lacks(script: &str) -> Vec<&'static str> {
         lacks.push("a build without gore2regex");
     }
     lacks
-}
-
-#[test]
-fn a_job_that_runs_the_install_check_before_installing_gitleaks_is_named() {
-    let workflow = "\
-jobs:
-  install:
-    steps:
-      - run: bin/install-check dist/board.tar.gz
-      - run: bin/install-gitleaks
-  other:
-    steps:
-      - run: bin/install-check dist/board.tar.gz
-";
-    assert_eq!(
-        jobs_checking_without_gitleaks(workflow),
-        vec!["install".to_owned(), "other".to_owned()]
-    );
-}
-
-#[test]
-fn a_job_that_installs_gitleaks_before_the_install_check_is_not_named() {
-    let workflow = "\
-jobs:
-  install:
-    steps:
-      # bin/install-check needs gitleaks.
-      - run: bin/install-gitleaks
-      - run: bin/install-check dist/board.tar.gz
-  build:
-    steps:
-      - run: cargo build
-";
-    assert_eq!(
-        jobs_checking_without_gitleaks(workflow),
-        Vec::<String>::new()
-    );
-}
-
-#[test]
-fn every_release_job_that_runs_the_install_check_installs_gitleaks_first() {
-    let workflow = read(".github/workflows/release.yml").unwrap();
-    assert!(workflow.contains("bin/install-check"));
-    assert_eq!(
-        jobs_checking_without_gitleaks(&workflow),
-        Vec::<String>::new()
-    );
 }
 
 #[test]

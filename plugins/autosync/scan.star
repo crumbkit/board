@@ -34,16 +34,18 @@ OVERLAP = 12000
 # The scans of messages and paths in one call cost at most MAX_INPUT, counted
 # across every board the call scans: each character of commit listing and
 # commit objects they read costs 1, and each message line or path they scan
-# costs LINE_COST more. Starlark frees nothing during a call, and every board
-# in it shares the call's 64 MiB heap, whose overflow would stop every
-# board's round. One board's dry run overflowed the heap at a cost of about
-# 9,500,000, measured on 9 December 2026 with lines of 40, 200 and 800
-# characters, so MAX_INPUT leaves about a third of the heap for the rest of
-# the call: about 9,000 commits whose commits carry short messages and few
+# costs LINE_COST more. Starlark frees nothing during a call, and a call's
+# memory has no cap, so every board the call scans adds to one call's memory,
+# and a call that exhausted memory would end the command and every board's
+# round. MAX_INPUT bounds that memory. One board's dry run filled the 64 MiB
+# heap that Board capped a call at before it moved to upstream Starlark, at a
+# cost of about 9,500,000, measured on 9 December 2026 with lines of 40, 200
+# and 800 characters, so MAX_INPUT keeps a call's scans to about two thirds of that
+# memory: about 9,000 commits whose commits carry short messages and few
 # paths. A board whose scan would pass what is left stops with scan_error,
 # before it reads the messages when their size alone passes it, and the
 # boards after it still have their rounds. What a stopped scan read stays in
-# the heap, so half of it is taken from what is left.
+# memory, so half of it is taken from what is left.
 MAX_INPUT = 6000000
 LINE_COST = 64
 
