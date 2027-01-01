@@ -84,3 +84,55 @@ fn hash_seen_directories_matches_seen_directories_order() {
     listings.hash_seen_directories(&mut streamed);
     assert_eq!(streamed.digest(), from_vec.digest());
 }
+
+#[test]
+fn fsmonitor_pkt_line_encoding_and_reply_parsing() {
+    use super::fsmonitor::{FsMonitorReply, encode_request, read_reply};
+
+    assert_eq!(encode_request(""), Some(b"0000".to_vec()));
+    assert_eq!(
+        encode_request("builtin:0.1:0"),
+        Some(b"0011builtin:0.1:00000".to_vec())
+    );
+    assert_eq!(encode_request(&"a".repeat(0x10000)), None);
+
+    assert_eq!(
+        read_reply(&mut &b"0012builtin:0.1:0\x000000"[..]),
+        Some(FsMonitorReply::Clean("builtin:0.1:0".to_owned()))
+    );
+    assert_eq!(
+        read_reply(&mut &b"0013builtin:0.1:0\x00\x000000"[..]),
+        Some(FsMonitorReply::Clean("builtin:0.1:0".to_owned()))
+    );
+    assert_eq!(
+        read_reply(&mut &b"0012builtin:0.1:0\x000006/\x000000"[..]),
+        Some(FsMonitorReply::Dirty("builtin:0.1:0".to_owned()))
+    );
+    assert_eq!(
+        read_reply(&mut &b"0012builtin:0.1:1\x00000ab.txt\x000000"[..]),
+        Some(FsMonitorReply::Dirty("builtin:0.1:1".to_owned()))
+    );
+    for malformed in [
+        &b""[..],
+        &b"0000"[..],
+        &b"0003"[..],
+        &b"zzzz0000"[..],
+        &b"0005\x000000"[..],
+        &b"0009token0000"[..],
+        &b"0006\xff\x000000"[..],
+        &b"0012builtin"[..],
+    ] {
+        assert_eq!(read_reply(&mut &malformed[..]), None, "{malformed:?}");
+    }
+
+    let scenario = board_scenario::Scenario::new();
+    let repo = Repository::open(scenario.workdir()).unwrap();
+    assert_eq!(repo.fsmonitor_query("builtin:0.1:0"), None);
+    let stamp1 = repo.git_stamp().unwrap();
+    scenario.write(".git/info/exclude", board_scenario::Item::File("*.tmp\n"));
+    let stamp2 = repo.git_stamp().unwrap();
+    assert_ne!(
+        stamp1, stamp2,
+        "git_stamp changes when info/exclude changes"
+    );
+}

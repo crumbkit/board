@@ -97,6 +97,16 @@ pub(super) struct Again {
 }
 
 impl Board {
+    /// The digest naming this build and board root's working-tree slot.
+    pub(super) fn slot_digest(&self) -> Digest {
+        let root = self.repository().path().as_os_str().as_encoded_bytes();
+        let mut bytes = b"slot\0".to_vec();
+        bytes.extend_from_slice(self.decision_build().as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(root);
+        Digest::of(&bytes)
+    }
+
     /// The working tree's slot and what it holds, when its decision has a
     /// key ([`Board::worktree_key`]). When `skip_held_details` is true and
     /// the slot already holds this tree's key, skips decoding the stored
@@ -112,12 +122,7 @@ impl Board {
         let Some((key, crossings)) = self.worktree_key(mounts, (entries, listings), head) else {
             return Ok(None);
         };
-        let root = self.repository().path().as_os_str().as_encoded_bytes();
-        let mut bytes = b"slot\0".to_vec();
-        bytes.extend_from_slice(self.decision_build().as_bytes());
-        bytes.push(0);
-        bytes.extend_from_slice(root);
-        let slot = Digest::of(&bytes);
+        let slot = self.slot_digest();
         let key_hex = key.hex();
         let board = board_model::Board {
             repository: self.repository().path().to_path_buf(),

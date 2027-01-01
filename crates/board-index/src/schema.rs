@@ -3,7 +3,7 @@
 
 /// The index format, which names the index file. `open.rs` and
 /// docs/architecture/index.md say what a new format does to older files.
-pub const INDEX_VERSION: u32 = 46;
+pub const INDEX_VERSION: u32 = 47;
 
 /// Every table, created in an empty database. Object ids are lowercase hex
 /// and codes are their spelling, so a reader needs no Board types. A blob's
@@ -162,11 +162,11 @@ CREATE TABLE pointers (
 -- decide it: the repository's path, the pinned commit's root tree, and its
 -- common git directory and stored `origin` when it has them.
 CREATE TABLE probes (
-    stamp TEXT PRIMARY KEY,
-    path TEXT NOT NULL,
-    root TEXT NOT NULL,
-    common TEXT,
-    origin TEXT
+    stamp TEXT PRIMARY KEY, path TEXT, root TEXT, common TEXT, origin TEXT, error_code TEXT
+) WITHOUT ROWID;
+CREATE TABLE fsmonitor (
+    slot TEXT PRIMARY KEY, token TEXT NOT NULL, slot_key TEXT NOT NULL,
+    head TEXT, git_stamp TEXT NOT NULL, decision_build TEXT NOT NULL
 ) WITHOUT ROWID;
 -- The working tree's decision one build keeps for one board root, whose
 -- rows `decided` holds under `slot`: `key` is the key of the tree they
@@ -244,6 +244,7 @@ CREATE TABLE plugin_findings (
 -- a blob or a record type reads those rows alone.
 CREATE INDEX decided_logical ON decided (logical);
 CREATE INDEX decided_blob ON decided (blob, role);
+CREATE INDEX decided_pointer ON decided (key, path) WHERE kind = 'pointer';
 CREATE INDEX blobs_type ON blobs (type);
 ";
 
@@ -423,6 +424,8 @@ pub(crate) const GROUPS: [Group; 14] = [
     ]),
     group!("slots", "slots", "slot", kept: &[], [
         concat!("DELETE FROM main.inputs WHERE slot BETWEEN ?1 AND ?2 AND slot NOT IN ",
+            "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
+        concat!("DELETE FROM main.fsmonitor WHERE slot BETWEEN ?1 AND ?2 AND slot NOT IN ",
             "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),
         concat!("DELETE FROM main.slots WHERE slot BETWEEN ?1 AND ?2 AND slot NOT IN ",
             "(SELECT key FROM temp.reached WHERE key IS NOT NULL)"),

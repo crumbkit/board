@@ -23,10 +23,10 @@ pub use crate::decisions::KeptRow;
 pub use crate::mark::{Unmarked, take_unmarked};
 pub use crate::open::{Fallback, Index, IndexError, Storage, hex, location};
 pub use crate::query::{Budget, Clock, Deadline, Rows, Time};
-pub use crate::resolutions::{KeptReferences, Reached, kept_reached};
+pub use crate::resolutions::{KeptEntry, KeptReferences, Reached, kept_reached};
 pub use crate::schema::INDEX_VERSION;
 pub use crate::sets::Place;
-pub use crate::slots::{Input, Slot};
+pub use crate::slots::{FsMonitorState, Input, Slot};
 pub use crate::state::{
     append_state, empty_directory, lock_state, remove_scratch_older, remove_state, replace_file,
     scratch_directory,

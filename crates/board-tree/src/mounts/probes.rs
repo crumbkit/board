@@ -59,10 +59,9 @@ pub(super) struct Stamps {
     repositories: HashMap<PathBuf, Option<Stamped>>,
 }
 
-/// One repository's stamp fields: its canonical path, what
-/// [`repository`] read, and its objects directory, where each pinned
-/// commit's loose object is stamped.
-type Stamped = (Vec<u8>, Vec<Vec<u8>>, PathBuf);
+/// One repository's stamp fields: its canonical path (or `missing`), what
+/// [`repository`] read, and its objects directory when present.
+type Stamped = (Vec<u8>, Vec<Vec<u8>>, Option<PathBuf>);
 
 impl Stamps {
     /// The stamps of a walk from `root`, with the fields every mount
@@ -97,7 +96,9 @@ impl Stamps {
             .as_ref()?;
         let hex = commit.to_string();
         let mut stamp = Stamp(Vec::new());
-        stamp.file(&objects.join(&hex[..2]).join(&hex[2..]))?;
+        if let Some(objects) = objects {
+            stamp.file(&objects.join(&hex[..2]).join(&hex[2..]))?;
+        }
         let mut hasher = FieldHasher::default();
         hasher
             .field(b"probe")
@@ -145,7 +146,22 @@ fn shared(root: &Repository) -> Option<Vec<Vec<u8>>> {
 /// directory; and its objects directory. `None` when the path does not
 /// resolve or a file cannot be read for a reason other than its absence.
 fn repository(named: &Path) -> Option<Stamped> {
-    let canonical = named.canonicalize().ok()?;
+    let Ok(canonical) = named.canonicalize() else {
+        let mut cur = PathBuf::new();
+        for c in named.components() {
+            cur.push(c);
+            match fs::symlink_metadata(&cur) {
+                Ok(_) => cur = cur.canonicalize().ok()?,
+                Err(e) if absent(&e) => {
+                    let mut stamp = Stamp(Vec::new());
+                    stamp.file(&cur.parent()?.canonicalize().ok()?)?;
+                    return Some((b"missing".to_vec(), stamp.0, None));
+                }
+                Err(_) => return None,
+            }
+        }
+        return None;
+    };
     let mut stamp = Stamp(Vec::new());
     let (git_dir, common) = stamp.located(&canonical)?;
     let mut seen = HashSet::new();
@@ -155,7 +171,13 @@ fn repository(named: &Path) -> Option<Stamped> {
     stamp.file(&objects.join("info/alternates"))?;
     stamp.file(&objects.join("pack"))?;
     let canonical = canonical.as_os_str().as_encoded_bytes().to_vec();
-    Some((canonical, stamp.0, objects))
+    Some((canonical, stamp.0, Some(objects)))
+}
+
+pub(crate) fn stamp_paths(paths: &[PathBuf]) -> Option<String> {
+    let mut stamp = Stamp(Vec::new());
+    paths.iter().try_for_each(|p| stamp.file(p))?;
+    Some(super::keys::hashed(&stamp.0).hex())
 }
 
 /// The stamp of the objects the repository at `named` holds: its pack
@@ -206,7 +228,10 @@ impl Stamp {
                 canonical.join(text.strip_prefix("gitdir:")?.trim())
             }
             Err(error) if error.kind() == ErrorKind::IsADirectory => dot_git,
-            Err(error) if absent(&error) => canonical.to_path_buf(),
+            Err(error) if absent(&error) => {
+                self.file(&dot_git)?;
+                canonical.to_path_buf()
+            }
             Err(_) => return None,
         };
         let git_dir = git_dir.canonicalize().ok()?;
@@ -344,7 +369,7 @@ impl<F> Reached<F> {
         let found: Vec<_> = (found.into_iter())
             .map(|(at, path, mount)| (at, path.clone(), repositories.read_as(source, &path, mount)))
             .collect();
-        let stamped: Vec<(Option<Digest>, Option<Probed>)> = (found.iter())
+        let stamped: Vec<_> = (found.iter())
             .map(|(at, _, mount)| {
                 let named = (route.beneath(at).ok()).and_then(|_| repositories.named(from, mount));
                 let stamps = stamps.as_deref_mut();
@@ -362,11 +387,15 @@ impl<F> Reached<F> {
         for ((at, path, mount), (stamp, kept)) in found.into_iter().zip(stamped) {
             let probed = match (route.beneath(&at), kept) {
                 (Err(_), _) => Err(Code::PathMalformed),
-                (Ok(route), Some(kept)) => Ok((route, kept)),
+                (Ok(route), Some(kept)) => kept.map(|probed| (route, probed)),
                 (Ok(route), None) => {
                     let probed = opened(repositories, from, &mount);
-                    if let (Ok(probed), Some(stamp)) = (&probed, &stamp) {
-                        cache.put_probe(stamp, probed)?;
+                    let ok = matches!(
+                        &probed,
+                        Ok(_) | Err(Code::MountRepoMissing | Code::MountCommitMissing)
+                    );
+                    if let Some(stamp) = stamp.as_ref().filter(|_| ok) {
+                        cache.put_probe(stamp, &probed)?;
                     }
                     probed.map(|probed| (route, probed))
                 }

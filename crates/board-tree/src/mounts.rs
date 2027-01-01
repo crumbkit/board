@@ -24,6 +24,7 @@ mod probes;
 pub use choice::Choice;
 use keys::{Listing, Probe};
 pub use probes::Probed;
+pub(crate) use probes::stamp_paths;
 
 /// What a cache, such as the index, holds about trees and blobs, so a walk
 /// through mounts reads only what it does not hold.
@@ -56,8 +57,12 @@ pub trait Cache {
     fn kept(&mut self, key: &Digest) -> bool;
     /// What opening a mounted repository found, kept under `stamp`, or
     /// `None` when not held.
-    fn probe(&mut self, stamp: &Digest) -> Option<Probed>;
-    fn put_probe(&mut self, stamp: &Digest, probed: &Probed) -> Result<(), Self::Error>;
+    fn probe(&mut self, stamp: &Digest) -> Option<Result<Probed, Code>>;
+    fn put_probe(
+        &mut self,
+        stamp: &Digest,
+        probed: &Result<Probed, Code>,
+    ) -> Result<(), Self::Error>;
 }
 
 /// An entry holding a pointer that parses, as a walk listed it, with the
@@ -195,6 +200,17 @@ impl Repositories {
         (build, skip_kept): (&str, bool),
         scope: Option<&LogicalPath>,
     ) -> Result<Reached<C::Facts>, C::Error> {
+        let held = held(entries, &|path| C::is_pointer(facts, path));
+        self.walk_mounts_held(held, cache, (build, skip_kept), scope)
+    }
+
+    pub fn walk_mounts_held<C: Cache>(
+        &self,
+        held: Vec<Held>,
+        cache: &mut C,
+        (build, skip_kept): (&str, bool),
+        scope: Option<&LogicalPath>,
+    ) -> Result<Reached<C::Facts>, C::Error> {
         let mut reached = Reached {
             sources: Vec::new(),
             points: Vec::new(),
@@ -209,8 +225,6 @@ impl Repositories {
         let mut candidates = Vec::new();
         let root = self.root();
         let mut stamps = keeping.then(|| probes::Stamps::of(root)).flatten();
-        let is_pointer = |path: &str| C::is_pointer(facts, path);
-        let held = held(entries, &is_pointer);
         let (held, listed) = self.worktree_listing(cache, (build, keeping), held)?;
         reached.listed = listed;
         let from = root.path();

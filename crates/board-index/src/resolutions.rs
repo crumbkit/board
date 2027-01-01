@@ -7,7 +7,7 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
-use board_model::{Board, Code, Digest, Location, LogicalPath, Object, ObjectId, Source};
+use board_model::{Board, Code, Digest, Kind, Location, LogicalPath, Object, ObjectId, Source};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
@@ -92,6 +92,9 @@ impl Writer {
     }
 }
 
+/// One kept entry's path, logical path, kind and code, for `ls`.
+pub type KeptEntry = (String, Option<LogicalPath>, Kind, Option<Code>);
+
 impl Decided {
     /// The blob the decision kept under `key` holds for the entry at `path`:
     /// `None` when it keeps no such entry, which another process's prune
@@ -109,6 +112,35 @@ impl Decided {
         };
         let blob: Option<String> = row.get(0)?;
         Ok(Some(blob.and_then(|blob| ObjectId::from_hex(&blob))))
+    }
+
+    /// Kept rows under `key` with `start <= path < end`: `(path, logical, kind, code)`.
+    pub fn kept_under(
+        &self,
+        key: &Digest,
+        start: &str,
+        end: &str,
+    ) -> Result<Vec<KeptEntry>, IndexError> {
+        let sql = "SELECT path, logical, kind, code FROM main.decided \
+             WHERE key = ?1 AND path >= ?2 AND path < ?3 ORDER BY path";
+        let mut stmt = self.index.connection.prepare_cached(sql)?;
+        let rows = stmt.query_map(params![key.hex(), start, end], |r| {
+            let (p, l, k, c): (String, Option<String>, String, Option<String>) =
+                (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+            Ok(Kind::parse(&k).map(|k| {
+                (
+                    p,
+                    l.and_then(|s| s.parse().ok()),
+                    k,
+                    c.as_deref().and_then(Code::parse),
+                )
+            }))
+        })?;
+        Ok(rows
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect())
     }
 }
 

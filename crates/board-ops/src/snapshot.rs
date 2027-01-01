@@ -22,8 +22,8 @@ use board_model::{
 };
 use board_tree::reads::Reads;
 use board_tree::{
-    Cache, Entry, Held, Listings, Mounted, Place, Probed, Repository, Scopes, TreeRow, TreeRows,
-    in_scope,
+    Cache, Entry, FsMonitorReply, Held, Listings, Mounted, Place, Probed, Repository, Scopes,
+    TreeRow, TreeRows, in_scope,
 };
 
 use crate::board::Board;
@@ -117,6 +117,8 @@ impl Need {
         self.from_kept == FromKept::ReportAndRefs
     }
 }
+
+type DecidedRun = ((CheckReport, Vec<Referenced>, Walked, Keys), Vec<Resolved>);
 
 impl Board {
     /// Decides every entry of the working tree and of each board it mounts,
@@ -213,6 +215,127 @@ impl Board {
         Ok(mounted)
     }
 
+    /// Zero-walk fast path when `git fsmonitor--daemon`, git metadata, `HEAD`,
+    /// and mount probes all match the kept slot.
+    fn try_fsmonitor(
+        &self,
+        writer: &Writer,
+        scope: Option<&LogicalPath>,
+        need: Need,
+    ) -> Result<Option<DecidedRun>, RefreshError> {
+        let (build, slot, repo) = (self.decision_build(), self.slot_digest(), self.repository());
+        if build.is_empty() {
+            return Ok(None);
+        }
+        let Some((token, key, sh, stamp, sb)) = writer.fsmonitor(&slot)? else {
+            return Ok(None);
+        };
+        let Some(row) = (sb == build)
+            .then(|| writer.slot(&slot))
+            .transpose()?
+            .flatten()
+        else {
+            return Ok(None);
+        };
+        let head = repo.head_tree()?;
+        if key != row.key
+            || sh != head
+            || row.head != head
+            || repo.git_stamp().as_deref() != Some(stamp.as_str())
+            || !matches!(repo.fsmonitor_query(&token), Some(FsMonitorReply::Clean(_)))
+        {
+            return Ok(None);
+        }
+        let mut work = Refreshed::default();
+        let timed = self.timed("snapshot.mounts");
+        let mut idx = Indexing {
+            writer,
+            work: &mut work,
+            board: self,
+        };
+        let pointers = writer.slot_pointers(&slot)?;
+        let mounts =
+            self.repositories()
+                .walk_mounts_held(pointers, &mut idx, (&build, true), scope)?;
+        drop(timed);
+        let same = mounts.worktree_probes().is_some_and(|p| {
+            p.len() == row.probes.len()
+                && p.iter()
+                    .zip(&row.probes)
+                    .all(|((a, b), (c, d))| a == c && b.hex() == *d)
+        });
+        if !same || mounts.sources.iter().any(|m| m.walked.is_some() && !m.kept) {
+            return Ok(None);
+        }
+        if let Some(scan) = mounts.listed {
+            writer.list(scan);
+        }
+        let _timed = self.timed("snapshot.decide");
+        let (mut decided, root, scopes) =
+            (Decisions::default(), Source::WorkingTree, &mounts.scopes);
+        let in_root = |_: &str, l: Option<&LogicalPath>| in_scope(scopes, &root, l);
+        let board = board_model::Board {
+            repository: repo.path().to_path_buf(),
+            source: Source::WorkingTree,
+        };
+        decided.read_kept(writer, (&board, &slot), need, scope.map(|_| &in_root as _))?;
+        decided.keys.push((Source::WorkingTree, slot));
+        writer.reach(&root, Some(&slot), None)?;
+        let empty = BlobSet::default();
+        Ok(Some(self.finish_decide(
+            writer,
+            mounts,
+            &empty,
+            need,
+            (decided, work, Vec::new()),
+            None,
+        )?))
+    }
+
+    /// Runs mounted sources, records mounts, prunes if needed, and packs the snapshot result.
+    fn finish_decide(
+        &self,
+        writer: &Writer,
+        mounts: Mounts,
+        plain: &BlobSet,
+        need: Need,
+        (mut decided, mut work, mut walked): (Decisions, Refreshed, Walked),
+        save: Option<(&Slotted, Option<ObjectId>, String, String)>,
+    ) -> Run<(CheckReport, Vec<Referenced>, Walked, Keys)> {
+        for mounted in &mounts.sources {
+            let read = (writer, plain, &mounts.scopes, &mounts.cycles);
+            self.decide_source(read, mounted, need, (&mut decided, &mut work))?;
+        }
+        record(&mounts, writer, self.repository())?;
+        if let Some((s, head, token, stamp)) = save
+            && writer.slot_key(&s.slot)?.as_deref() == Some(s.now.key.as_str())
+        {
+            let state = (token, s.now.key.clone(), head, stamp, self.decision_build());
+            if let Err(err) = writer.put_fsmonitor(&s.slot, &state)
+                && !matches!(err, IndexError::Busy { .. })
+            {
+                return Err(err.into());
+            }
+        }
+        if writer.wrote()? {
+            work.pruned = writer.prune_step()?;
+        }
+        work.decided = decided.decided;
+        let report = CheckReport {
+            entries: decided.checked,
+            work,
+            ..CheckReport::default()
+        };
+        walked.extend(
+            (mounts.sources.into_iter())
+                .filter_map(|m| Some((Source::Commit(m.commit), m.walked?.0))),
+        );
+        Ok((
+            (report, decided.references, walked, decided.keys),
+            decided.resolved,
+        ))
+    }
+
     /// Decides each entry, and returns the report, the references, the
     /// files each source's walk listed, the key of each mounted source read
     /// from kept rows, and the rows of `resolved`.
@@ -222,6 +345,15 @@ impl Board {
         scope: Option<&LogicalPath>,
         need: Need,
     ) -> Run<(CheckReport, Vec<Referenced>, Walked, Keys)> {
+        if need.reads_kept()
+            && let Some(hit) = self.try_fsmonitor(writer, scope, need)?
+        {
+            return Ok(hit);
+        }
+        let pre_walk = self.repository().fsmonitor_query("").and_then(|r| {
+            let (FsMonitorReply::Clean(t) | FsMonitorReply::Dirty(t)) = r;
+            Some((t, self.repository().git_stamp()?))
+        });
         let mut refresh = self.refresh_lazy(writer)?;
         let timed = self.timed("snapshot.mounts");
         let mounts = self.repositories().walk_mounts(
@@ -294,28 +426,19 @@ impl Board {
             }
             validating.finish(&mut refresh.work);
         }
-        for mounted in &mounts.sources {
-            let read = (writer, &plain, scopes, &mounts.cycles);
-            self.decide_source(read, mounted, need, (&mut decided, &mut refresh.work))?;
-        }
-        record(&mounts, writer, self.repository())?;
-        if writer.wrote()? {
-            refresh.work.pruned = writer.prune_step()?;
-        }
         release((listings, refresh.facts, kept));
-        refresh.work.decided = decided.decided;
-        let report = CheckReport {
-            entries: decided.checked,
-            work: refresh.work,
-            ..CheckReport::default()
-        };
-        let mut walked = vec![(Source::WorkingTree, refresh.entries)];
-        walked.extend(
-            (mounts.sources.into_iter())
-                .filter_map(|mounted| Some((Source::Commit(mounted.commit), mounted.walked?.0))),
-        );
-        let found = (report, decided.references, walked, decided.keys);
-        Ok((found, decided.resolved))
+        let walked = vec![(Source::WorkingTree, refresh.entries)];
+        let save = pre_walk
+            .zip(slotted.as_ref())
+            .map(|((token, stamp), s)| (s, refresh.head, token, stamp));
+        self.finish_decide(
+            writer,
+            mounts,
+            &plain,
+            need,
+            (decided, refresh.work, walked),
+            save,
+        )
     }
 
     /// The key of the working tree's decision and the mounts it may cross
@@ -766,11 +889,15 @@ impl Cache for Indexing<'_> {
         self.writer.has_decision(key).unwrap_or(false)
     }
 
-    fn probe(&mut self, stamp: &Digest) -> Option<Probed> {
+    fn probe(&mut self, stamp: &Digest) -> Option<Result<Probed, Code>> {
         self.writer.probe(stamp).ok().flatten()
     }
 
-    fn put_probe(&mut self, stamp: &Digest, probed: &Probed) -> Result<(), RefreshError> {
+    fn put_probe(
+        &mut self,
+        stamp: &Digest,
+        probed: &Result<Probed, Code>,
+    ) -> Result<(), RefreshError> {
         Ok(self.writer.put_probe(stamp, probed)?)
     }
 }

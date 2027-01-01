@@ -2,12 +2,14 @@
 //! tracked files and untracked files that are not ignored.
 
 mod config;
+pub(crate) mod fsmonitor;
 mod hash;
 mod list;
 mod read;
 mod settle;
 mod uncommitted;
 
+pub use crate::worktree::fsmonitor::FsMonitorReply;
 pub use crate::worktree::list::{Directories, DirectoryListing, Item, ItemType};
 pub use crate::worktree::read::{Directory, Reader, Working};
 pub use crate::worktree::uncommitted::uncommitted;

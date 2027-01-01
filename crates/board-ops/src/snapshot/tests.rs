@@ -55,6 +55,7 @@ impl Need {
 
 mod cache;
 mod decisions;
+mod fsmonitor;
 mod mounts;
 mod probes;
 mod scoped;
