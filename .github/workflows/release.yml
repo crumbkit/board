@@ -118,8 +118,12 @@ jobs:
         with:
           go-version: 1.27.3
           cache: false
-      # board put runs gitleaks from Homebrew's fixed prefix
-      # (board_ops::gitleaks::TRUSTED), and the install check runs put.
+      # Board runs gitleaks from Homebrew's fixed prefix
+      # (board_ops::gitleaks::TRUSTED): board sync before a push, and
+      # board put --file before it uploads to a store. bin/install-check
+      # runs neither, because its board has no remote and no store, so the
+      # check does not need gitleaks today. xtask/tests/release.rs still
+      # requires this step before every install check.
       - run: bin/install-gitleaks
       - run: bin/install-check "dist/board-$VERSION-$TARGET.tar.gz" "$VERSION"
 

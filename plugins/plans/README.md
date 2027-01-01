@@ -307,9 +307,10 @@ again after either. A refused call writes nothing.
 
 `open`, `waiting` and `sweep` read every question, answer and
 `plans/needed-by/v1` record of the board and its mounts, also with
-`--context`, and so does `ask` when a stored question matches. Board hands a plugin at most 32 MiB in one call and gives it 64 MiB
-of memory. Past either, the call is refused with `board::plugin::run_host_data`
-or `board::plugin::run_memory` in `fields.code`. Then remove old answered
+`--context`, and so does `ask` when a stored question matches. Board hands a plugin at most 32 MiB in one call, and past that the call is
+refused with `board::plugin::run_host_data` in `fields.code`. A call's memory
+has no cap, so a very large board can instead exhaust memory and end the
+command. In either case, remove old answered
 questions together with their answers, in the board that holds them, with
 `board put --batch` and one line `{"path": "<path>", "remove": true}` for each
 record, at most 10,000 in a batch. `<path>` is the record's path without
