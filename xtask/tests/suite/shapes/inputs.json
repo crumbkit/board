@@ -1198,6 +1198,16 @@
   },
   "projects.list": {
     "additionalProperties": false,
+    "properties": {
+      "board": {
+        "format": "board-path",
+        "pattern": "^/",
+        "type": "string"
+      },
+      "local": {
+        "type": "boolean"
+      }
+    },
     "type": "object"
   },
   "projects.new": {

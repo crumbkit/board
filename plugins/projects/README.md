@@ -49,9 +49,13 @@ nothing. Each path is a logical path in this board, such as
 - `list` gives `projects`, each realm and then its sub-projects depth
   first, and `unreadable`, each record of the project type that cannot be
   listed with Board's code, or `projects::project::misplaced` for one not
-  at `projects/<name>.md` in its board. A row holds `path`, `name`,
-  `board` (`/` for this board), `depth`, `title`, `status`, `reason`,
-  `parent`, `realm`, `repositories`, `counts` and `last_activity`.
+  at `projects/<name>.md` in its board. Optional `--local` lists only
+  projects in this board (`/`), and optional `--board <mount>` lists only
+  projects in the board mounted at `<mount>` (such as `/` or `/repos/notes`).
+  Omitting both lists every project across this board and all mounts. A row
+  holds `path`, `name`, `board` (`/` for this board), `depth`, `title`,
+  `status`, `reason`, `parent`, `realm`, `repositories`, `counts` and
+  `last_activity`.
 - `show --path <project>` gives `project` (the stored fields with `name`,
   `board`, `realm`, `ancestors` realm first, and `body`, the brief),
   `children` (each sub-project with its open tasks and waiting
@@ -114,6 +118,8 @@ project lists.
   `projects::parent::cycle`, `projects::repository::wrong_type`,
   `projects::task::unfit` (`fields.why` says why) and
   `projects::status::reason`.
+- `projects::list::conflicting_scope`: both `--local` and `--board` were
+  given.
 - `projects::check::found`: `fields` lists what `check` found.
 
 ## Limits

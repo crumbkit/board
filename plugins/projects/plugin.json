@@ -12,10 +12,22 @@
   "capabilities": [
     {
       "name": "list",
-      "description": "Each project in this board and the boards it mounts, each realm then its sub-projects depth first, with its board, depth, status and reason, parent, realm, repositories, counts and last activity.",
+      "description": "Each project in this board and the boards it mounts (or one board with --local or --board), each realm then its sub-projects depth first, with its board, depth, status and reason, parent, realm, repositories, counts and last activity.",
       "inputSchema": {
         "additionalProperties": false,
-        "description": "No input.",
+        "description": "Optional board scope; omit both flags to list projects across this board and every mounted board.",
+        "properties": {
+          "board": {
+            "description": "List only projects in the board at this mount, such as `/` or `/repos/notes`.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "local": {
+            "description": "List only projects in this board (`/`), skipping mounted boards.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "outputSchema": {

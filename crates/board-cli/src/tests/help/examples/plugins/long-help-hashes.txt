@@ -40,7 +40,7 @@ plans.sweep 12d85ca00fb27f77
 plans.ask 0f84059959de0523
 plans.decide f840cd5f7cb71a84
 plans.decisions-without-why 646e822df37093d1
-projects.list 174054c766bb7ad9
+projects.list cf78f82a09e4281c
 projects.show d496811456125d39
 projects.new 869e3812ea5db414
 projects.edit 3ed944853580c8a7

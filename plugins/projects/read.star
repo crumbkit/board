@@ -52,12 +52,17 @@ def readable(body):
             return False
     return all([strings(body.get(key, [])) for key in ["repositories", "tasks"]])
 
-def projects():
+def projects(mount = None):
     """Every project by logical path, each record of the project type that
-    cannot be listed with its code, and each project's children by path."""
+    cannot be listed with its code, and each project's children by path.
+    When `mount` is given (such as `/` or `/repos/notes`), only projects whose
+    board equals `mount` are returned."""
     held = {}
     unreadable = []
-    for row in board.records(type = TYPE):
+    rows = board.records(type = TYPE, under = mount) if mount != None and mount != "/" else board.records(type = TYPE)
+    for row in rows:
+        if mount != None and row["board"] != mount:
+            continue
         code = row["degraded"]
         whole = code == None or code in TREE_CODES
         name = name_of(row)

@@ -16,7 +16,8 @@ instead of searching its folder, its tasks and its questions apart.
 - `board projects list` lists every project in this board and the boards
   it mounts, each realm and then its sub-projects depth first, with its
   board, depth, status and reason, parent, realm, repositories, counts
-  and last activity.
+  and last activity. Pass `--local` for this board (`/`) only, or
+  `--board <mount>` (such as `--board /repos/notes`) for one board.
 - `board projects show --path /projects/<name>.md` gives the project with
   its ancestors and brief, its sub-projects, its repositories, the trees
   of its root tasks and of every task that belongs to it, its waiting

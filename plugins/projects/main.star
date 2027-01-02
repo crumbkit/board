@@ -23,8 +23,20 @@ def summary(found, held):
     }
 
 def list(input):
-    found = projects()
-    scanned = scan(for_list = True)
+    local = input.get("local", False)
+    mount = input.get("board")
+    if local and mount != None:
+        refuse(
+            "projects::list::conflicting_scope",
+            "--local cannot be combined with --board %s" % mount,
+            "pass either --local or --board <mount>",
+            fields = {"board": mount},
+        )
+    scope = "/" if local else mount
+    found = projects(mount = scope)
+    if not found["projects"]:
+        return {"projects": [], "unreadable": found["unreadable"]}
+    scanned = scan(for_list = True, mount = scope)
     order = ordered(found)
     prefetched = prefetch(scanned, [found["projects"][path] for path, _ in order], for_list = True)
     rows = []
