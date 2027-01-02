@@ -59,13 +59,17 @@ def records_by_paths(paths, fields):
             found[row["path"]] = row
     return found
 
-def scan(for_list = False):
+def scan(for_list = False, mount = None):
     """What every project's sections read once: each task of either format
     with its children by title, and each question that an answer names, with
-    those answers."""
+    those answers. When `mount` is given, boards that cannot hold or refer
+    to projects in `mount` are skipped."""
+    allowed = None if mount == None else (["/"] if mount == "/" else ["/", mount])
     tasks = {}
     task_fields = LIST_TASK_FIELDS if for_list else SHOW_TASK_FIELDS
     for row in board.records(type = [TASK, TASK_V2], fields = task_fields):
+        if allowed != None and row["board"] not in allowed:
+            continue
         if row["type"] == TASK_V2 and not reads_v2(row):
             continue
         body = row["body"] if type(row["body"]) == "dict" else {}
@@ -94,6 +98,8 @@ def scan(for_list = False):
     answers = {}
     answer_fields = LIST_ANSWER_FIELDS if for_list else SHOW_ANSWER_FIELDS
     for row in board.records(type = ANSWERS, fields = answer_fields):
+        if allowed != None and row["board"] not in allowed:
+            continue
         answers[row["path"]] = row
         question = text(row["body"], "question")
         if question != None:

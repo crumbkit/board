@@ -782,6 +782,75 @@ fn both_calls_answer_the_same_from_a_warm_index_as_from_a_cold_one_and_one_built
     assert_eq!(answer(None), cold);
     assert_eq!(cold.1["tasks"].as_array().unwrap().len(), 4, "{}", cold.1);
 }
+
+#[test]
+fn list_scopes_to_local_or_a_named_board_and_refuses_conflicting_scope_with_twins() {
+    let boards = Boards::new();
+    // Add a root-board task referencing the mounted project to verify counts stay identical.
+    boards.personal.write(
+        "tasks/far-work.md",
+        &task(
+            "Coordinate team",
+            "open",
+            &json!({"context": ["/repos/notes/projects/team.md"]}),
+        ),
+    );
+    let all = boards.call("list", &json!({}));
+    let all_rows = all["projects"].as_array().unwrap();
+    let expected_local: Vec<&Value> = all_rows.iter().filter(|row| row["board"] == "/").collect();
+    let expected_far: Vec<&Value> = all_rows
+        .iter()
+        .filter(|row| row["board"] == "/repos/notes")
+        .collect();
+    assert_eq!(expected_local.len(), 3);
+    assert_eq!(expected_far.len(), 1);
+    assert_eq!(expected_far[0]["counts"]["tasks_open"], 1);
+
+    // --local via JSON and CLI flag.
+    let local_json = boards.call("list", &json!({"local": true}));
+    assert_eq!(
+        local_json["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .collect::<Vec<_>>(),
+        expected_local
+    );
+    let local_cli = boards
+        .personal
+        .run(&["--json", "projects", "list", "--local"]);
+    assert_eq!(local_cli.code, 0, "{}", text(&local_cli.stderr));
+    assert_eq!(json(&local_cli)["data"]["output"], local_json);
+
+    // --board / matches --local.
+    let root_board = boards.call("list", &json!({"board": "/"}));
+    assert_eq!(root_board, local_json);
+
+    // --board /repos/notes via JSON and CLI flag.
+    let far_json = boards.call("list", &json!({"board": "/repos/notes"}));
+    assert_eq!(
+        far_json["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .collect::<Vec<_>>(),
+        expected_far
+    );
+    let far_cli = boards
+        .personal
+        .run(&["--json", "projects", "list", "--board", "/repos/notes"]);
+    assert_eq!(far_cli.code, 0, "{}", text(&far_cli.stderr));
+    assert_eq!(json(&far_cli)["data"]["output"], far_json);
+
+    // Unknown/empty mount returns empty list cleanly.
+    let empty = boards.call("list", &json!({"board": "/repos/missing"}));
+    assert_eq!(empty, json!({"projects": [], "unreadable": []}));
+
+    // Refusal: combining --local and --board is refused with conflicting_scope;
+    // the admitted twins (--local alone and --board alone) succeeded above.
+    let refused = boards.refused("list", &json!({"local": true, "board": "/repos/notes"}));
+    assert_eq!(refused["code"], "projects::list::conflicting_scope");
+}
 mod belongs;
 mod contract;
 mod fields;
