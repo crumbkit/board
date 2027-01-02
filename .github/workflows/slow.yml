@@ -157,7 +157,8 @@ jobs:
 
   # The tests marked #[ignore], which take too long for every pull request,
   # such as the cold build over 7,000 tracked files in
-  # crates/board-cli/tests/building.rs.
+  # crates/board-cli/tests/cli_bin/building.rs and the 30-40 s wall-clock
+  # timeout tests in crates/board-cli/src/tests/plugin_starlark.rs.
   ignored:
     needs: base
     if: needs.base.outputs.run == 'true'
@@ -170,6 +171,18 @@ jobs:
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: cargo-nextest@0.9.146
+      # bin/install-gitleaks builds gitleaks from source with Go.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      # The build, by the script that makes it, the Go that builds it and
+      # the platform, so a warm job does not rebuild it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/install-gitleaks
+          key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-go${{ env.GO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - run: bin/install-gitleaks
       - run: bin/test rust --run-ignored only
 
   # Fuzzing is randomised, so it runs every night, even on an unchanged main.

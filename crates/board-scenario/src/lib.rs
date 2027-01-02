@@ -22,6 +22,8 @@ use tempfile::TempDir;
 pub mod credentials;
 pub mod generated;
 pub mod seed;
+#[cfg(unix)]
+pub mod shells;
 
 #[cfg(test)]
 mod tests;
@@ -103,6 +105,10 @@ impl Default for Scenario {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the scenario builder is the one writer of test files, opens a FIFO's write end, and runs mkfifo, which std cannot do safely"
+)]
 impl Scenario {
     pub fn new() -> Self {
         Self::init(tempfile::tempdir().unwrap())
@@ -145,10 +151,6 @@ impl Scenario {
     /// Runs `during` while a writer waits to open the FIFO at the
     /// `/`-separated `path` and close it at once, so code that opens the FIFO
     /// to read it reads an empty file instead of waiting forever.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the scenario builder is the one writer of test files, and opens a FIFO's write end"
-    )]
     pub fn feeding<T>(&self, path: &str, during: impl FnOnce() -> T) -> T {
         let path = self.git.workdir().unwrap().join(path);
         std::thread::scope(|scope| {
@@ -166,10 +168,6 @@ impl Scenario {
     /// Writes `item` at the `/`-separated `path` in the working tree, creating
     /// its directories. Every file but a fresh one is dated an hour ago. A submodule is written as a nested repository: a
     /// directory holding a `.git` file.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the scenario builder is the one writer of test files, and runs mkfifo, which std cannot do safely"
-    )]
     pub fn write(&self, path: &str, item: Item<'_>) -> &Self {
         let path = self.git.workdir().unwrap().join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();

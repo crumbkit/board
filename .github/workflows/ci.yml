@@ -148,19 +148,21 @@ jobs:
       - name: board-types builds on its own
         run: cargo build --package board-types --locked
 
-  # The tests are split across six shards by a hash of each test's name, so a
+  # The tests are split across four shards by a hash of each test's name, so a
   # test stays in the same shard from run to run. Four cores run each shard's
-  # tests in parallel; with three shards a job took 13.5 to 16.3 minutes in
-  # December 2026, too close to the 20-minute limit. To change the shard
-  # count, edit the partition list and the count in the name and in the
-  # partition flag; xtask/tests/ci.rs checks the three agree. The ruleset
-  # needs no edit, because it requires the gates below.
+  # tests in parallel; after consolidating integration test binaries, removing
+  # artificial test sleeps, and moving the 30-40 s wall-clock sleep tests to
+  # slow.yml's nightly ignored job, four shards keep every leg well inside the
+  # 20-minute limit while saving two cold-compile runners per run. To change
+  # the shard count, edit the partition list and the count in the name and in
+  # the partition flag; xtask/tests/suite/ci.rs checks the three agree. The
+  # ruleset needs no edit, because it requires the gates below.
   test-shard:
     strategy:
       fail-fast: false
       matrix:
-        partition: [1, 2, 3, 4, 5, 6]
-    name: test shard (${{ matrix.partition }}/6)
+        partition: [1, 2, 3, 4]
+    name: test shard (${{ matrix.partition }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -192,7 +194,7 @@ jobs:
       # fish run in whichever shard the hash puts them, so each shard installs
       # zsh and fish, and BOARD_EVERY_SHELL fails a test whose shell is missing.
       - run: sudo apt-get install --yes --no-install-recommends zsh fish
-      - run: bin/test rust --partition "hash:${PARTITION}/6"
+      - run: bin/test rust --partition "hash:${PARTITION}/4"
         env:
           PARTITION: ${{ matrix.partition }}
           BOARD_EVERY_SHELL: "1"

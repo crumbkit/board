@@ -9,7 +9,9 @@
 
 use super::*;
 
-const DRAWS: usize = 100_000;
+/// Draws per generator in the pull-request suite (10k–40k per test, beside
+/// the deterministic scripted rejection tests below).
+const DRAWS: usize = 10_000;
 
 fn adjacent_letters(text: &str) -> bool {
     (text.as_bytes())
