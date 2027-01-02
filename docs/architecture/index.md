@@ -54,10 +54,11 @@ interface for agents' SQL; changing one changes the index format. A
 commit mounted in several places appears once, with `logical` through the
 shortest display path, then the first lexically.
 
-`decided` has indexes on `logical` and on `blob` and `role`, and `blobs` on
-`type` and on `id`. Each view checks its rows against the kept and the fresh entries
-separately, so a query that filters on a logical path, a blob or a record
-type reads those rows through an index and never every entry.
+`decided` has indexes on `logical` and on `blob` and `role`, `blobs` on
+`type` and on `id`, and `refs` on `target`. Each view checks its rows against
+the kept and the fresh entries separately, so a query that filters on a
+logical path, a blob, a record type or a reference target reads those rows
+through an index and never every entry.
 
 ## Refresh
 
