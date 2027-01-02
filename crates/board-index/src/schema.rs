@@ -3,7 +3,7 @@
 
 /// The index format, which names the index file. `open.rs` and
 /// docs/architecture/index.md say what a new format does to older files.
-pub const INDEX_VERSION: u32 = 47;
+pub const INDEX_VERSION: u32 = 48;
 
 /// Every table, created in an empty database. Object ids are lowercase hex
 /// and codes are their spelling, so a reader needs no Board types. A blob's
@@ -240,12 +240,14 @@ CREATE TABLE plugin_findings (
     digest TEXT NOT NULL,
     findings TEXT NOT NULL
 ) WITHOUT ROWID;
--- What the views look entries up by, so a query that names a logical path,
--- a blob or a record type reads those rows alone.
+-- What the views look entries and references up by, so a query that names a
+-- logical path, a blob, a record type or a reference target reads those rows
+-- alone.
 CREATE INDEX decided_logical ON decided (logical);
 CREATE INDEX decided_blob ON decided (blob, role);
 CREATE INDEX decided_pointer ON decided (key, path) WHERE kind = 'pointer';
 CREATE INDEX blobs_type ON blobs (type);
+CREATE INDEX refs_target ON refs (target);
 ";
 
 /// Each source a run reached: the key its decision is kept under when the

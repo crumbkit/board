@@ -188,6 +188,33 @@ fn a_lookup_by_logical_path_or_by_record_type_reads_an_index_and_scans_no_entry_
 }
 
 #[test]
+fn a_reverse_ref_lookup_by_target_reads_refs_target_and_scans_no_table() {
+    let mut kept = vec![true; 39];
+    kept.push(false);
+    let view = view(&kept);
+    for sql in [
+        "SELECT record, pointer FROM refs WHERE target = '/tasks/b'",
+        "SELECT record FROM refs WHERE target = '/tasks/b'",
+    ] {
+        let lines = plan(&view, sql);
+        let search = lines
+            .iter()
+            .find(|line| line.starts_with("SEARCH o USING "));
+        assert!(
+            search.is_some_and(|line| line.contains("refs_target")),
+            "{sql} does not search main.refs through refs_target: {lines:#?}"
+        );
+        let scans: Vec<&String> = (lines.iter())
+            .filter(|line| line.starts_with("SCAN ") || line.contains("AUTOMATIC"))
+            .collect();
+        assert!(scans.is_empty(), "{sql} scans {scans:#?}");
+        let rows = sorted(&view, sql);
+        assert_eq!(rows.len(), 1, "{sql} returned {rows:?}");
+        assert_eq!(rows[0][0], Value::from(blob(RECORD).to_string()));
+    }
+}
+
+#[test]
 fn each_view_shows_the_same_rows_whether_its_entries_were_kept_or_decided_this_run() {
     let views = [[true, true], [true, false], [false, false]].map(|kept| view(&kept));
     for table in [
