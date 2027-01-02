@@ -478,3 +478,62 @@ fn a_v2_task_that_names_the_project_stays_among_its_records_and_its_v3_twin_star
         "{output}"
     );
 }
+
+#[test]
+fn list_and_show_stay_within_the_host_data_limit_when_large_records_name_several_projects() {
+    let boards = Boards::new();
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": ["$type", "payload"],
+        "properties": {
+            "$type": {"const": "acme/report/v1"},
+            "payload": {"type": "string"},
+            "refs": {
+                "type": "array",
+                "items": {"type": "string", "format": "board-ref"}
+            }
+        }
+    });
+    boards.personal.write(
+        ".board/types/acme/report/v1.schema.json",
+        &schema.to_string(),
+    );
+    let targets = [
+        "/projects/alpha.md",
+        "/projects/beta.md",
+        "/projects/gamma.md",
+        "/projects/delta.md",
+        "/projects/epsilon.md",
+    ];
+    for (index, path) in targets.iter().enumerate() {
+        let name = path.trim_start_matches('/');
+        boards
+            .personal
+            .write(name, &project(&format!("P{index}"), "active", &json!({})));
+    }
+    // 32 reports of ~256 KiB each referencing all 5 projects (~8 MiB on disk;
+    // reading full bodies per project would exceed the 32 MiB host-data cap).
+    let payload = "x".repeat(256 * 1024);
+    for i in 0..32 {
+        let report = json!({
+            "$type": "acme/report/v1",
+            "payload": payload,
+            "refs": targets,
+        });
+        let path = if i < 4 {
+            format!("projects/alpha/reports/r{i}.json")
+        } else {
+            format!("reports/r{i}.json")
+        };
+        boards.personal.write(&path, &report.to_string());
+    }
+    let output = boards.call("list", &json!({}));
+    let rows = output["projects"].as_array().unwrap();
+    for path in targets {
+        let row = rows.iter().find(|r| r["path"] == path).unwrap();
+        assert_eq!(row["counts"]["records"], 32, "{path}: {row}");
+    }
+    let shown = boards.call("show", &json!({"path": "/projects/alpha.md"}));
+    assert_eq!(shown["counts"]["records"], 32);
+}
