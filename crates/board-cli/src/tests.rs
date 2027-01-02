@@ -2712,6 +2712,7 @@ mod describe;
 mod directory;
 mod flags;
 mod foreign;
+mod forward_compat;
 mod get;
 mod help;
 mod hints;

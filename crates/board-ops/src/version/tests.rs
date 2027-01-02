@@ -387,10 +387,21 @@ fn the_min_board_of_the_root_board_also_refuses_a_write_through_its_mounts() {
 #[test]
 fn a_put_through_a_mount_whose_config_is_invalid_is_refused_as_invalid() {
     let (root, library) = nested(r#"{"version": "0.0.0"}"#);
-    let broken = r#"{"$type": "board/config/v1", "later_field": 1}"#;
+    let broken = r#"{"$type": "board/config/v1", "commit_on_put": 1}"#;
     library.write(".board/board.json", Item::File(broken));
     let error = put_through(&root, "0.0.0").unwrap_err();
     assert_eq!(error.code(), Code::ConfigInvalid, "{error}");
+}
+
+#[test]
+fn a_put_through_a_mount_whose_config_has_unknown_fields_succeeds_and_honors_min_board() {
+    let (root, library) = nested(r#"{"version": "0.0.0"}"#);
+    let future =
+        r#"{"$type": "board/config/v1", "min_board": {"version": "1.2.0"}, "future_option": true}"#;
+    library.write(".board/board.json", Item::File(future));
+    let refused = put_through(&root, "1.1.0").unwrap_err();
+    assert_eq!(refused.code(), Code::ConfigBoardTooOld, "{refused}");
+    put_through(&root, "1.2.0").unwrap();
 }
 
 /// A board id, as `.board/board.json` holds one.

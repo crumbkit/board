@@ -116,6 +116,9 @@ reads as that file (docs/architecture/paths/symlinks.md). A submodule is degrade
 `store`, when set, is where `put --file` sends a large or binary file, as
 [architecture/attachments.md](architecture/attachments.md) says. `types`
 gives files a type by their path ([architecture/records/typing.md](architecture/records/typing.md)).
+Unknown top-level fields in `.board/board.json` are ignored with a warning on
+stderr when opening a board so older Boards can still read boards configured by
+newer versions, while `check` and `put` still refuse them.
 
 ## Records
 
