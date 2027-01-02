@@ -2705,6 +2705,7 @@ mod aliases;
 mod board_id;
 mod check_mounted;
 mod cli;
+mod conflicts;
 mod consistency;
 mod conventions;
 mod credential;

@@ -6,8 +6,14 @@ three blobs in dispute (the ancestor's and each side's, or `-` for none),
 with the two sides' ids in sorted order, so two clones that merge the same
 pair with the sides swapped make one name. The
 same conflict has the same name, so a record already in the merge is kept as
-it is, and a later conflict at the same path, over other content, has a record
-of its own that leaves the earlier one alone. The record holds:
+it is. A later conflict at the same path, over other content, replaces any
+earlier `board/conflict/v1` receipt for that path instead of accumulating
+duplicates. During a sync merge, Board also removes prior `board/conflict/v1`
+receipts under `conflicts/` when their target path is cleanly resolved
+(including clean mount-pin resolution or a clean merge) or when the receipt is
+stale (the file in the resulting tree was deleted cleanly or no longer matches
+either `local.blob` or `remote.blob`). Non-conflict or malformed files under
+`conflicts/` are left alone. The record holds:
 
 - `path` and `kind`, one of `both_changed`, `edit_delete` or `file_directory`.
 - `kept`, `local` or `remote`, the side whose content is in the file.
@@ -39,7 +45,7 @@ conflict, then merge each other's work, therefore stay at one record.
 | merging a pin | remote pin descends from local | remote pin taken | sync |
 | merging a pin | local pin descends from remote | local pin taken | sync |
 | merging a pin | neither descends | remote pin taken | sync |
-| merging a pin | either commit missing from the child | remote pin taken, conflict record | sync |
+| merging a pin | either commit missing from the child | remote pin taken | sync |
 | merging a text file with frontmatter | only one side changed the frontmatter | that side's frontmatter, body line-merged | sync |
 | merging a text file with frontmatter | both sides changed the frontmatter differently | remote frontmatter, body line-merged, conflict record | sync |
 | merging any file | both sides added the path with different content, and either starts with frontmatter | remote file, conflict record | sync |
@@ -51,3 +57,11 @@ conflict, then merge each other's work, therefore stay at one record.
 
 Every decision above is made while the merge tree is built in memory, before
 integrate writes a file, so the clone is left as [merging.md](../merging.md) describes it after a kill.
+
+## Listing and clearing conflict records
+
+`board conflicts list` lists the `board/conflict/v1` records under `/conflicts/`
+with each target `path`, `kind`, `kept` side, record path, and per-path counts,
+with optional `--path <path>` filtering. `board conflicts clear` removes chosen
+conflict records (by record path, `--path <path>`, or `--all`) in one commit
+through Board's normal write path, leaving malformed or non-conflict files alone.

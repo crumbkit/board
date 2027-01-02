@@ -313,6 +313,7 @@ fn every_listing_command_takes_limit_and_all() {
         "plugin list",
         "plugin find",
         "plugin findings",
+        "conflicts list",
         "foreign list",
         "query",
         "search",
@@ -337,6 +338,7 @@ fn every_listing_command_takes_limit_and_all() {
         "plugin run",
         "call",
         "sync",
+        "conflicts clear",
         "schemas show",
     ];
     for (name, command) in leaves() {

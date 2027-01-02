@@ -85,7 +85,7 @@ impl Board {
     /// record is read and named by the stem, its logical path. A plugin's
     /// `board.get` reads through [`Board::get_in`], which does not, so a
     /// plugin can tell the two spellings apart.
-    fn get_typed(
+    pub(crate) fn get_typed(
         &self,
         view: &mut Resolver<'_, '_>,
         path: &LogicalPath,

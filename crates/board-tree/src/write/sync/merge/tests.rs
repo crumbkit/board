@@ -420,7 +420,7 @@ fn a_merge_that_leaves_nothing_is_the_empty_tree() {
 }
 
 #[test]
-fn a_pin_whose_ancestry_cannot_be_read_takes_the_remote_pin_and_records_a_conflict() {
+fn a_pin_whose_ancestry_cannot_be_read_takes_the_remote_pin_without_a_conflict_record() {
     let fixture = Fixture::new();
     let (merged, files) = fixture.merge_with(
         &[("mount.json", &pin(OLD))],
@@ -431,15 +431,7 @@ fn a_pin_whose_ancestry_cannot_be_read_takes_the_remote_pin_and_records_a_confli
     assert_eq!(files, [file("mount.json", &pin(REMOTE))]);
     assert_eq!(merged.pins[0].taken, Side::Remote);
     assert_eq!(merged.pins[0].basis, PinBasis::Unknown);
-    assert_eq!(merged.conflicts.len(), 1);
-    assert_eq!(merged.conflicts[0].path, "mount.json");
-    assert_eq!(
-        merged.conflicts[0].kind,
-        ConflictKind::BothChanged {
-            local: fixture.blob(&pin(LOCAL)),
-            remote: fixture.blob(&pin(REMOTE)),
-        }
-    );
+    assert_eq!(merged.conflicts, Vec::new());
 }
 
 #[test]
@@ -455,7 +447,8 @@ fn a_pin_with_unrelated_ancestry_takes_the_remote_and_says_unrelated() {
 }
 
 #[test]
-fn a_pin_unknown_only_in_the_second_question_still_takes_the_remote_pin_and_records_a_conflict() {
+fn a_pin_unknown_only_in_the_second_question_still_takes_the_remote_pin_without_a_conflict_record()
+{
     let fixture = Fixture::new();
     let (merged, _) = fixture.merge_with(
         &[("mount.json", &pin(OLD))],
@@ -470,7 +463,7 @@ fn a_pin_unknown_only_in_the_second_question_still_takes_the_remote_pin_and_reco
         },
     );
     assert_eq!(merged.pins[0].taken, Side::Remote);
-    assert_eq!(merged.conflicts.len(), 1);
+    assert_eq!(merged.conflicts, Vec::new());
     assert_eq!(merged.pins[0].basis, PinBasis::Unknown);
 }
 

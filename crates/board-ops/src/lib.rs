@@ -10,6 +10,7 @@ mod built_in;
 mod call;
 mod check;
 mod checkout;
+pub mod conflicts;
 mod enable;
 pub mod foreign;
 pub mod gitleaks;
