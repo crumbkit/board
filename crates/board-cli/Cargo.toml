@@ -12,15 +12,13 @@ name = "board"
 path = "src/main.rs"
 
 [features]
-default = ["artifacts", "ask", "autosync", "boundary", "evals", "handoff", "journeys", "lead", "lint", "loops", "plans", "projects", "prompts", "review", "rules", "runs", "tasks", "workflow"]
+default = ["artifacts", "autosync", "boundary", "evals", "handoff", "journeys", "lint", "loops", "plans", "projects", "prompts", "review", "rules", "runs", "tasks", "workflow"]
 artifacts = ["board-ops/artifacts"]
-ask = ["board-ops/ask"]
 autosync = ["board-ops/autosync"]
 boundary = ["board-ops/boundary"]
 evals = ["board-ops/evals"]
 handoff = ["board-ops/handoff"]
 journeys = ["board-ops/journeys"]
-lead = ["board-ops/lead"]
 lint = ["board-ops/lint"]
 loops = ["board-ops/loops"]
 plans = ["board-ops/plans"]

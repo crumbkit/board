@@ -3,7 +3,6 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 mod cli_bin {
-    mod ask_skill;
     mod building;
     mod call;
     mod check_in_ci;

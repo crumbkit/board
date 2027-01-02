@@ -324,6 +324,29 @@ fn board_no_longer_ships_the_flow_skill_and_install_removes_an_installed_copy() 
 }
 
 #[test]
+fn board_no_longer_ships_the_ask_and_lead_skills_and_install_removes_installed_copies() {
+    let home = Scenario::new();
+    let (code, listed) = skills(&home, "list", &[]);
+    assert_eq!(code, 0);
+    let names: Vec<String> = states(&listed).into_iter().map(|(name, _)| name).collect();
+    for retired in ["ask", "lead"] {
+        assert!(!names.contains(&retired.to_owned()), "{names:?}");
+        home.write(
+            &format!("skills/{retired}/.board-skill"),
+            Item::File(&format!("board 0.10.0 {retired}\n")),
+        )
+        .write(&format!("skills/{retired}/SKILL.md"), Item::File(retired));
+    }
+    let (code, installed) = skills(&home, "install", &[]);
+    assert_eq!(code, 0);
+    for retired in ["ask", "lead"] {
+        assert_eq!(state_of(&installed, retired), "removed");
+        assert!(!path(&home, &format!("skills/{retired}")).exists());
+    }
+    assert!(path(&home, "skills/workflow/SKILL.md").is_file());
+}
+
+#[test]
 fn a_copy_of_a_skill_under_another_name_or_a_folder_with_an_unnamed_marker_is_listed_and_kept() {
     let home = Scenario::new();
     skills(&home, "install", &[]);

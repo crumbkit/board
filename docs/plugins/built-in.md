@@ -1,8 +1,8 @@
 # Built-in plugins
 
 This file holds detail for docs/plugins.md about how Board calls compiled-in
-plugins. [`autosync`](built-in/autosync.md), `artifacts`, `ask`, `boundary`, `plans`, `evals`, `runs`,
-[`handoff`](built-in/handoff.md), [`journeys`](../../plugins/journeys/README.md), `lead`, [`lint`](../../plugins/lint/README.md), [`loops`](../../plugins/loops/README.md), [`projects`](built-in/projects/README.md), `prompts`, `review`, `rules`, `tasks` and [`workflow`](built-in/workflow/README.md) are built in.
+plugins. [`autosync`](built-in/autosync.md), `artifacts`, `boundary`, `plans`, `evals`, `runs`,
+[`handoff`](built-in/handoff.md), [`journeys`](../../plugins/journeys/README.md), [`lint`](../../plugins/lint/README.md), [`loops`](../../plugins/loops/README.md), [`projects`](built-in/projects/README.md), `prompts`, `review`, `rules`, `tasks` and [`workflow`](built-in/workflow/README.md) are built in.
 [built-in/writing.md](built-in/writing.md) says how to write one.
 
 - A built-in plugin is a shipped folder, `plugins/<name>/`, behind an empty
