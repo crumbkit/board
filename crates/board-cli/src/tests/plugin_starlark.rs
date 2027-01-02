@@ -1486,6 +1486,7 @@ fn run_each_with_an_input_that_does_not_fill_the_program_is_refused_before_any_p
 }
 
 #[test]
+#[ignore = "sleeps 30-40s wall clock; covered nightly by slow.yml ignored job"]
 fn a_call_with_a_120_s_timeout_runs_a_40_s_program() {
     let code = Code::runner(false);
     let waited = code.json(&["call", "runner.wait"]).unwrap();
@@ -1493,6 +1494,7 @@ fn a_call_with_a_120_s_timeout_runs_a_40_s_program() {
 }
 
 #[test]
+#[ignore = "sleeps 30-40s wall clock; covered nightly by slow.yml ignored job"]
 fn a_call_without_a_timeout_ends_at_30_s_while_its_program_sleeps() {
     let code = Code::runner(false);
     let started = std::time::Instant::now();

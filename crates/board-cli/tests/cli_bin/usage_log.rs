@@ -583,8 +583,9 @@ fn index_file(fixture: &Fixture) -> PathBuf {
 }
 
 /// Runs `ls /` in `fixture` after a task changed, while another process
-/// holds the write lock of the board's index for `hold`, and returns the
-/// run's line. A first run fills the index, and its line has neither field.
+/// holds the write lock of the board's index for up to `hold` (releasing once
+/// `board` finishes), and returns the run's line. A first run fills the index,
+/// and its line has neither field.
 fn locked_line(fixture: &Fixture, hold: Duration) -> Value {
     let first = fixture.run(&["ls", "/"], &[], "");
     let plain = only(fixture, &first);
@@ -598,11 +599,13 @@ fn locked_line(fixture: &Fixture, hold: Duration) -> Value {
         .unwrap()
         .write()
         .unwrap();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     let released = std::thread::spawn(move || {
-        std::thread::sleep(hold);
+        let _ = done_rx.recv_timeout(hold);
         holder.decide(Vec::new()).unwrap();
     });
     let output = fixture.run(&["ls", "/"], &[], "");
+    let _ = done_tx.send(());
     released.join().unwrap();
     assert!(output.status.success(), "{output:?}");
     let lines = fixture.lines();

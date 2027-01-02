@@ -1,154 +1,17 @@
 //! Shared fixtures and helpers for the `built_in` integration test binary.
-#![cfg_attr(
-    test,
-    allow(
-        dead_code,
-        reason = "shared helpers used across the four built_in test binaries"
-    )
-)]
-#![cfg_attr(
-    test,
-    allow(
-        unused_imports,
-        reason = "re-exports used across the four built_in test binaries"
-    )
-)]
 
 #[cfg(unix)]
-pub(crate) mod shells {
-    //! The shell reader shared by the `built_in` integration tests: reads a
-    //! command line back through sh, bash, zsh and fish with a stand-in
-    //! `board` on `PATH` that records its arguments.
+pub(crate) use board_scenario::shells;
 
-    use std::io::Write as _;
-    use std::path::Path;
-    use std::process::{Command, Stdio};
-
-    const EVERY_SHELL: &str = "BOARD_EVERY_SHELL";
-    const SHELLS: [(&str, &[&str]); 4] = [
-        ("sh", &[]),
-        ("bash", &["--noprofile", "--norc"]),
-        ("zsh", &["-f"]),
-        ("fish", &["--no-config"]),
-    ];
-    const STAND_IN: &str = "#!/bin/sh\n\
-        run=$(mktemp \"$BOARD_READ/run.XXXXXX\")\n\
-        for argument in \"$@\"; do printf '%s\\0' \"$argument\" >> \"$run\"; done\n\
-        cat > /dev/null\n";
-
-    pub(crate) type Reading = Result<Vec<Vec<String>>, String>;
-
-    pub(crate) fn read_back(line: &str) -> Vec<(&'static str, Reading)> {
-        let scratch = tempfile::tempdir().unwrap();
-        let bin = scratch.path().join("bin");
-        std::fs::create_dir(&bin).unwrap();
-        let stand_in = bin.join("board");
-        std::fs::write(&stand_in, STAND_IN).unwrap();
-        let mut permissions = std::fs::metadata(&stand_in).unwrap().permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-        std::fs::set_permissions(&stand_in, permissions).unwrap();
-        let mut read = Vec::new();
-        for (shell, options) in SHELLS {
-            let log = scratch.path().join(format!("{shell}.read"));
-            std::fs::create_dir(&log).unwrap();
-            if let Some(reading) = run(shell, options, line, &bin, &log) {
-                read.push((shell, reading));
-            }
-        }
-        read
-    }
-
-    fn run(shell: &str, options: &[&str], line: &str, bin: &Path, log: &Path) -> Option<Reading> {
-        let every = std::env::var_os(EVERY_SHELL).is_some();
-        let Some(program) = std::env::var_os("PATH").and_then(|path| {
-            std::env::split_paths(&path)
-                .map(|dir| dir.join(shell))
-                .find(|program| program.is_file())
-        }) else {
-            assert!(shell != "sh" && !every, "{shell} is not installed");
-            return None;
-        };
-        let path = format!("{}:/usr/bin:/bin", bin.display());
-        let started = Command::new(program)
-            .args(options)
-            .env_clear()
-            .env("PATH", path)
-            .env("LC_ALL", "C.UTF-8")
-            .env("HOME", bin)
-            .env("BOARD_READ", log)
-            .current_dir(bin)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn();
-        let mut child = started.unwrap_or_else(|error| panic!("{shell} did not start: {error}"));
-        let mut stdin = child.stdin.take().unwrap();
-        stdin.write_all(format!("{line}\n").as_bytes()).unwrap();
-        drop(stdin);
-        let output = child.wait_with_output().unwrap();
-        if !output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty() {
-            return Some(Err(format!(
-                "{}; stdout {:?}; stderr {:?}",
-                output.status,
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            )));
-        }
-        let mut runs: Vec<Vec<String>> = (std::fs::read_dir(log).unwrap())
-            .map(|run| {
-                let bytes = std::fs::read(run.unwrap().path()).unwrap();
-                let text = String::from_utf8(bytes).unwrap();
-                text.split_terminator('\0').map(str::to_owned).collect()
-            })
-            .collect();
-        runs.sort();
-        Some(Ok(runs))
-    }
-
-    pub(crate) const PLAIN: &str = "plainvalue";
-
-    pub(crate) fn assert_one_word(line: &str, twin: &str, value: &str) {
-        let expected = read_back(twin);
-        let read = read_back(line);
-        let mut differ = Vec::new();
-        for ((shell, twin_reading), (_, reading)) in expected.into_iter().zip(read) {
-            let twin_runs =
-                twin_reading.unwrap_or_else(|fault| panic!("{shell} on `{twin}`: {fault}"));
-            assert!(!twin_runs.is_empty(), "{shell} ran no board in `{twin}`");
-            let mut wanted: Vec<Vec<String>> = (twin_runs.iter())
-                .map(|run| run.iter().map(|word| word.replace(PLAIN, value)).collect())
-                .collect();
-            wanted.sort();
-            if reading.as_ref() != Ok(&wanted) {
-                differ.push(format!(
-                    "{shell} reads `{line}` as {reading:?}, not {wanted:?}"
-                ));
-            }
-        }
-        assert!(differ.is_empty(), "{}", differ.join("\n"));
-    }
-
-    pub(crate) fn commands(text: &str) -> Vec<&str> {
-        (text.split('`').enumerate())
-            .filter(|(index, span)| {
-                index % 2 == 1 && (span.starts_with("board ") || span.starts_with("echo "))
-            })
-            .map(|(_, span)| span)
-            .collect()
-    }
-
-    pub(crate) const VALUES: &[&str] = &["Jane's notes", "a b", "-x", "$HOME", "C:\\books"];
-}
-
-pub(crate) use std::collections::{BTreeMap, BTreeSet};
+pub(crate) use std::collections::BTreeMap;
 pub(crate) use std::ffi::OsString;
 pub(crate) use std::path::{Path, PathBuf};
 
 pub(crate) use board_cli::RunContext as Context;
 pub(crate) use board_cli::report::Output;
 pub(crate) use board_cli::run::Traced as Ran;
-pub(crate) use board_model::{BINARY_NAME, Code, Fields, LogicalPath, ObjectId};
-pub(crate) use board_scenario::seed::{Exhibit, NOT_CHECKED, NOT_REPRODUCED, Seed, mount_of};
+pub(crate) use board_model::{BINARY_NAME, LogicalPath, ObjectId};
+pub(crate) use board_scenario::seed::mount_of;
 pub(crate) use board_scenario::{Item, Scenario};
 pub(crate) use serde_json::{Value, json};
 
@@ -194,16 +57,6 @@ pub(crate) fn steps_text(failure: &Value) -> String {
 
 pub(crate) const CONFIG: &str = r#"{"$type": "board/config/v1"}"#;
 
-/// The hint line of a text error.
-pub(crate) fn hint_of(output: &Output) -> String {
-    let stderr = text(&output.stderr);
-    stderr
-        .lines()
-        .find_map(|line| line.strip_prefix("  help:  "))
-        .unwrap_or_default()
-        .to_owned()
-}
-
 const TASK_SCHEMA: &str = r#"{
   "type": "object",
   "required": ["title"],
@@ -236,84 +89,6 @@ pub(crate) fn committing() -> Scenario {
     let scenario = board();
     scenario.identified();
     scenario
-}
-
-/// Call handler stored on a [`TestPlugin`].
-type TestCall = Box<
-    dyn Fn(
-            &dyn board_ops::Host,
-            &board_model::CapabilityName,
-            Value,
-        ) -> Result<Value, board_ops::PluginError>
-        + Sync,
->;
-
-/// A test plugin built into a test `Context`, without spawning a subprocess.
-pub(crate) struct TestPlugin {
-    manifest: Value,
-    schemas: Vec<(board_model::RecordType, Value)>,
-    call: TestCall,
-}
-
-impl board_ops::Plugin for TestPlugin {
-    fn manifest(&self) -> board_plugin::Manifest {
-        board_plugin::Manifest::built_in(self.manifest.clone(), board_validate::Schema::compile)
-            .unwrap()
-    }
-
-    fn schemas(&self) -> Vec<(board_model::RecordType, Value)> {
-        self.schemas.clone()
-    }
-
-    fn call(
-        &self,
-        host: &dyn board_ops::Host,
-        capability: &board_model::CapabilityName,
-        input: Value,
-    ) -> Result<Value, board_ops::PluginError> {
-        (self.call)(host, capability, input)
-    }
-}
-
-/// Builds a leaked `&'static dyn Plugin` from a manifest JSON string, optional
-/// `(record_type, schema_json)` pairs, and a call handler.
-pub(crate) fn stub_plugin(
-    manifest: &str,
-    schemas: &[(&str, &str)],
-    call: impl Fn(
-        &dyn board_ops::Host,
-        &board_model::CapabilityName,
-        Value,
-    ) -> Result<Value, board_ops::PluginError>
-    + Sync
-    + 'static,
-) -> &'static dyn board_ops::Plugin {
-    let manifest: Value = serde_json::from_str(manifest).unwrap();
-    let schemas = schemas
-        .iter()
-        .map(|(t, s)| (t.parse().unwrap(), serde_json::from_str(s).unwrap()))
-        .collect();
-    Box::leak(Box::new(TestPlugin {
-        manifest,
-        schemas,
-        call: Box::new(call),
-    }))
-}
-
-/// Bundles `plugins` into a `board_ops::BuiltIn` for tests.
-pub(crate) fn built_in_plugins(plugins: Vec<&'static dyn board_ops::Plugin>) -> board_ops::BuiltIn {
-    board_ops::BuiltIn(Box::leak(plugins.into_boxed_slice()))
-}
-
-/// The absolute path of the real gitleaks on the PATH these tests run
-/// with, which a test names because Board never searches `PATH` for it.
-pub(crate) fn gitleaks() -> OsString {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let found = std::env::split_paths(&path)
-        .map(|directory| directory.join("gitleaks"))
-        .find(|program| program.is_file())
-        .expect("the tests need gitleaks on PATH");
-    found.into_os_string()
 }
 
 /// The `PATH` the built-in plugins' processes see.
@@ -448,7 +223,7 @@ pub(crate) struct Fixture {
 /// Writes the schemas shipped by `plugins` (stamped with this build's
 /// release) and `.board/board.json` directly onto a fresh uncommitted board,
 /// matching `board plugin enable` byte-for-byte without spawning or locking.
-fn enable_direct(board: &Scenario, plugins: &[&str]) {
+pub(crate) fn enable_direct(board: &Scenario, plugins: &[&str]) {
     if plugins.is_empty() {
         let config = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
         board.write(".board/board.json", Item::File(config));
@@ -850,14 +625,6 @@ impl Personal {
         personal
     }
 
-    /// Enables each of `plugins` in the board at `directory`.
-    pub(crate) fn enable(&self, directory: &Path, plugins: &[&str]) {
-        for plugin in plugins {
-            let enabled = self.run_in(directory, &["plugin", "enable", plugin], "");
-            assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
-        }
-    }
-
     /// Runs `board` in `directory` with the known boards file, and `stdin`
     /// as its standard input.
     pub(crate) fn run_in(&self, directory: &Path, arguments: &[&str], stdin: &str) -> Output {
@@ -929,14 +696,6 @@ impl Personal {
         let text = std::fs::read_to_string(file).ok()?;
         Some(serde_json::from_str(&text).unwrap())
     }
-}
-
-/// A board that does not commit.
-pub(crate) fn uncommitted() -> Scenario {
-    let board = Scenario::new();
-    let config = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
-    board.write(".board/board.json", Item::File(config));
-    board
 }
 
 /// Writes `text` to `path`, creating parent directories as needed.

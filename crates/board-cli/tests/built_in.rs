@@ -89,10 +89,7 @@ mod tests {
         /// `projects/a` and another under `projects/b`.
         fn questions() -> Scenario {
             let board = Scenario::new();
-            let config = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
-            board.write(".board/board.json", Item::File(config));
-            let (output, _) = built_in(board.workdir(), None, &["plugin", "enable", "plans"]);
-            assert_eq!(output.code, 0, "{}", text(&output.stderr));
+            enable_direct(&board, &["plans"]);
             for project in ["a", "b"] {
                 let question = json!({
                     "$type": "plans/question/v1",
@@ -215,10 +212,7 @@ mod tests {
         /// A board that enables evals, holding a planned eval at `/evals/a`.
         fn evals() -> Scenario {
             let board = Scenario::new();
-            let config = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
-            board.write(".board/board.json", Item::File(config));
-            let (output, _) = built_in(board.workdir(), None, &["plugin", "enable", "evals"]);
-            assert_eq!(output.code, 0, "{}", text(&output.stderr));
+            enable_direct(&board, &["evals"]);
             board.write("evals/a.json", Item::File(&eval("planned")));
             board
         }
@@ -282,10 +276,7 @@ mod tests {
         fn call_controls_for_path_answers_from_a_warm_index_as_from_a_cold_one_after_a_rule_changes()
          {
             let board = Scenario::new();
-            let config = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
-            board.write(".board/board.json", Item::File(config));
-            let (output, _) = built_in(board.workdir(), None, &["plugin", "enable", "controls"]);
-            assert_eq!(output.code, 0, "{}", text(&output.stderr));
+            enable_direct(&board, &["controls"]);
             board
                 .write("docs/a.md", Item::File("one two three"))
                 .write("rules/docs.json", Item::File(&docs_rule("Short docs.")));
@@ -333,10 +324,7 @@ mod tests {
         fn call_runs_latest_and_trend_answer_from_a_warm_index_as_from_a_cold_one_after_a_run_lands()
          {
             let board = Scenario::new();
-            let config = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
-            board.write(".board/board.json", Item::File(config));
-            let (output, _) = built_in(board.workdir(), None, &["plugin", "enable", "runs"]);
-            assert_eq!(output.code, 0, "{}", text(&output.stderr));
+            enable_direct(&board, &["runs"]);
             let suite = r#"{"$type": "runs/suite/v1", "subjects": ["board"], "method": "Run it."}"#;
             board
                 .write("suites/a.json", Item::File(suite))

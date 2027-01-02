@@ -350,8 +350,8 @@ fn a_gate_reporting_other_names_than_the_required_three_is_refused_and_ci_yml_is
 fn a_partition_count_other_than_the_matrix_length_is_refused_and_ci_yml_is_admitted() {
     let workflow = edited(
         &ci().unwrap(),
-        "partition: [1, 2, 3, 4, 5, 6]",
-        "partition: [1, 2, 3, 4, 5]",
+        "partition: [1, 2, 3, 4]",
+        "partition: [1, 2, 3]",
     );
     assert!(refused(&workflow, "skip or repeat tests"));
     assert!(!refused(&ci().unwrap(), "skip or repeat tests"));
@@ -361,11 +361,11 @@ fn a_partition_count_other_than_the_matrix_length_is_refused_and_ci_yml_is_admit
 fn a_shard_matrix_that_skips_a_leg_is_refused_and_ci_yml_is_admitted() {
     let workflow = edited(
         &ci().unwrap(),
-        "partition: [1, 2, 3, 4, 5, 6]",
-        "partition: [1, 2, 3, 4, 5, 7]",
+        "partition: [1, 2, 3, 4]",
+        "partition: [1, 2, 3, 5]",
     );
-    assert!(refused(&workflow, "not 1 to 6"));
-    assert!(!refused(&ci().unwrap(), "not 1 to 6"));
+    assert!(refused(&workflow, "not 1 to 4"));
+    assert!(!refused(&ci().unwrap(), "not 1 to 4"));
 }
 
 #[test]
@@ -403,8 +403,8 @@ fn a_shard_partition_not_set_from_the_matrix_is_refused_and_ci_yml_is_admitted()
 fn a_shard_job_with_other_names_is_refused_and_ci_yml_is_admitted() {
     let workflow = edited(
         &ci().unwrap(),
-        "name: test shard (${{ matrix.partition }}/6)",
-        "name: shard (${{ matrix.partition }}/6)",
+        "name: test shard (${{ matrix.partition }}/4)",
+        "name: shard (${{ matrix.partition }}/4)",
     );
     assert!(refused(&workflow, "`test-shard` job reports"));
     assert!(!refused(&ci().unwrap(), "`test-shard` job reports"));
@@ -416,7 +416,7 @@ const CONTINUES: &str = "sets `continue-on-error`";
 fn a_shard_job_that_continues_on_error_is_refused_and_ci_yml_is_admitted() {
     let workflow = inserted(
         &ci().unwrap(),
-        "name: test shard (${{ matrix.partition }}/6)",
+        "name: test shard (${{ matrix.partition }}/4)",
         "    continue-on-error: true",
     );
     assert!(refused(&workflow, &format!("`test-shard` job {CONTINUES}")));
@@ -427,7 +427,7 @@ fn a_shard_job_that_continues_on_error_is_refused_and_ci_yml_is_admitted() {
 fn a_shard_step_that_continues_on_error_is_refused_and_ci_yml_is_admitted() {
     let workflow = inserted(
         &ci().unwrap(),
-        "- run: bin/test rust --partition \"hash:${PARTITION}/6\"",
+        "- run: bin/test rust --partition \"hash:${PARTITION}/4\"",
         "        continue-on-error: true",
     );
     assert!(refused(&workflow, &format!("`test-shard` job {CONTINUES}")));
@@ -469,7 +469,7 @@ fn a_gate_step_with_an_if_is_refused_and_ci_yml_is_admitted() {
 fn a_shard_step_with_an_if_is_refused_and_ci_yml_is_admitted() {
     let workflow = inserted(
         &ci().unwrap(),
-        "- run: bin/test rust --partition \"hash:${PARTITION}/6\"",
+        "- run: bin/test rust --partition \"hash:${PARTITION}/4\"",
         "        if: false",
     );
     assert!(refused(&workflow, &format!("`test-shard` job {STEP_IF}")));
@@ -482,8 +482,8 @@ const INCLUDES: &str = "matrix has `include:` or `exclude:`";
 fn a_shard_matrix_with_include_is_refused_and_ci_yml_is_admitted() {
     let workflow = inserted(
         &ci().unwrap(),
-        "partition: [1, 2, 3, 4, 5, 6]",
-        "        include:\n          - partition: 7",
+        "partition: [1, 2, 3, 4]",
+        "        include:\n          - partition: 5",
     );
     assert!(refused(&workflow, INCLUDES));
     assert!(!refused(&ci().unwrap(), INCLUDES));
@@ -493,14 +493,14 @@ fn a_shard_matrix_with_include_is_refused_and_ci_yml_is_admitted() {
 fn a_shard_matrix_with_exclude_is_refused_and_ci_yml_is_admitted() {
     let workflow = inserted(
         &ci().unwrap(),
-        "partition: [1, 2, 3, 4, 5, 6]",
-        "        exclude:\n          - partition: 6",
+        "partition: [1, 2, 3, 4]",
+        "        exclude:\n          - partition: 4",
     );
     assert!(refused(&workflow, INCLUDES));
     assert!(!refused(&ci().unwrap(), INCLUDES));
 }
 
-const RUN_LINE: &str = "- run: bin/test rust --partition \"hash:${PARTITION}/6\"";
+const RUN_LINE: &str = "- run: bin/test rust --partition \"hash:${PARTITION}/4\"";
 const RUNS_SHARD: &str = "does not run `bin/test rust --partition";
 
 #[test]
