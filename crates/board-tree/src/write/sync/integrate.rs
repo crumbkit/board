@@ -6,12 +6,8 @@
 use gix::bstr::BString;
 use std::path::PathBuf;
 
-use board_model::{
-    CONFLICT_TYPE, CONFLICTS_DIRECTORY, Conflict, ConflictKind, Mount, ObjectId, RecordType, Side,
-    Version, canonical_json, is_json_file, parse_json,
-};
+use board_model::{CONFLICT_TYPE, Mount, ObjectId, RecordType, Version, is_json_file, parse_json};
 use board_validate::Schema;
-use gix::object::tree::EntryKind;
 
 use super::guard::OnConflict;
 use super::merge::{self, Ancestry};
@@ -21,6 +17,7 @@ use crate::transport::{Deadline, Upstream};
 use crate::{LOCK_WAIT, WriteError};
 
 mod board_id;
+mod conflicts;
 
 /// What a merge left besides its commit.
 #[derive(Default)]
@@ -174,43 +171,21 @@ impl Repository {
             }
         }
         let kept = self.keep_board_id(upstream, base_tree, local_tree, remote_tree, merged.tree)?;
-        let mut outcome = Outcome {
+        let context = conflicts::MergeContext {
+            base,
+            base_tree,
+            local,
+            local_tree,
+            remote,
+            remote_tree,
+        };
+        let (tree, recorded) =
+            self.reconcile_conflicts(&context, kept, &merged.conflicts, &merged.pins)?;
+        let outcome = Outcome {
+            conflicts: recorded,
             pins: merged.pins,
             failing,
-            ..Outcome::default()
         };
-        let mut tree = self.gix_id(merge::settle_kept(self, kept)?)?;
-        if !merged.conflicts.is_empty() {
-            let mut editor = git
-                .edit_tree(tree)
-                .map_err(|source| self.unreadable(source))?;
-            for found in &merged.conflicts {
-                let record = self.conflict_record(found, local, remote, base)?;
-                let path = format!("{CONFLICTS_DIRECTORY}{}.json", self.name_of(&record));
-                // A record that is already there is about this same
-                // conflict, and is not replaced, so it keeps its commits.
-                if self.entry_in(tree, &path)?.is_none() {
-                    let bytes = canonical_json(&record.to_value()).into_bytes();
-                    let blob = git
-                        .write_blob(&bytes)
-                        .map_err(|source| self.unreadable(source))?
-                        .detach();
-                    editor
-                        .upsert(path.as_str(), EntryKind::Blob, blob)
-                        .map_err(|source| self.unreadable(source))?;
-                }
-                outcome.conflicts.push(Conflicted {
-                    path: found.path.clone(),
-                    kind: record.kind,
-                    kept: record.kept,
-                    record: path,
-                });
-            }
-            tree = editor
-                .write()
-                .map_err(|source| self.unreadable(source))?
-                .detach();
-        }
         let message = format!(
             "board sync: merge {}/{}\n",
             upstream.remote, upstream.branch
@@ -238,77 +213,6 @@ impl Repository {
         remote: gix::ObjectId,
     ) -> Result<Option<gix::ObjectId>, SyncError> {
         common_ancestor(self.git(), local, remote).map_err(|source| self.unreadable(source))
-    }
-
-    /// A name for the record of a conflict: the hash of its path and the
-    /// three blobs in dispute (the ancestor's and each side's, or `-` for
-    /// none), the sides in order of id. The same conflict always has the same name, and a later
-    /// conflict at the same path, over other content, has another.
-    fn name_of(&self, record: &Conflict) -> String {
-        let blob =
-            |blob: Option<ObjectId>| blob.map_or_else(|| "-".to_owned(), |id| id.to_string());
-        // The two sides in order of id, so the same pair merged with the
-        // sides swapped, by two clones each the other's remote, is one name.
-        let mut sides = [blob(record.local.blob), blob(record.remote.blob)];
-        sides.sort();
-        let key = format!(
-            "{}\n{}\n{}\n{}",
-            record.path,
-            blob(record.base),
-            sides[0],
-            sides[1]
-        );
-        self.blob_id(key.as_bytes()).to_string()
-    }
-
-    /// The record of `found`, a conflict between `local` and `remote`
-    /// whose common ancestor is `base`.
-    fn conflict_record(
-        &self,
-        found: &merge::Conflict,
-        local: gix::ObjectId,
-        remote: gix::ObjectId,
-        base: Option<gix::ObjectId>,
-    ) -> Result<Conflict, SyncError> {
-        let (kind, kept, held) = match found.kind {
-            merge::ConflictKind::BothChanged { local, remote } => (
-                ConflictKind::BothChanged,
-                Side::Remote,
-                (Some(local), Some(remote)),
-            ),
-            merge::ConflictKind::EditDelete {
-                edited,
-                by: Side::Local,
-            } => (ConflictKind::EditDelete, Side::Local, (Some(edited), None)),
-            merge::ConflictKind::EditDelete {
-                edited,
-                by: Side::Remote,
-            } => (ConflictKind::EditDelete, Side::Remote, (None, Some(edited))),
-            merge::ConflictKind::FileDirectory {
-                file,
-                by: Side::Local,
-            } => (
-                ConflictKind::FileDirectory,
-                Side::Remote,
-                (Some(file), None),
-            ),
-            merge::ConflictKind::FileDirectory {
-                file,
-                by: Side::Remote,
-            } => (
-                ConflictKind::FileDirectory,
-                Side::Remote,
-                (None, Some(file)),
-            ),
-        };
-        Ok(Conflict {
-            path: found.path.clone(),
-            kind,
-            kept,
-            base: found.base,
-            local: self.last_change(local, base, &found.path, held.0)?,
-            remote: self.last_change(remote, base, &found.path, held.1)?,
-        })
     }
 
     /// Who last changed `path` on the side whose tip is `tip`, looking back

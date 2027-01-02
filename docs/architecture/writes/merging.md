@@ -31,12 +31,12 @@ the other deleted it, the edit is. The other version stays in history.
 
 The conflict records, and the lifecycle of the merge, are in [conflicts](merging/conflicts.md).
 
-Two mount pointers that differ only in `commit` are settled without a record unless their ancestry cannot be read, as below.
+Two mount pointers that differ only in `commit` are settled without a conflict record.
 The pin that descends from the other is kept, read in the mounted repository.
-When neither descends, the remote's is kept. When a pinned commit is missing
-there, so that ancestry cannot be read, the remote's pin is kept, because the
-machine that pushed it had its commit and the local pin may be an ancestor of
-it, and a `board/conflict/v1` record names both pins. The report says so (`basis` is `unknown`), so a pushed pin never moves back.
+When neither descends, the remote's is kept (`basis` is `unrelated`). When a pinned commit is missing
+there, so that ancestry cannot be read, the remote's pin is kept without a
+conflict record, because the machine that pushed it had its commit and the local pin may be an ancestor of
+it. The report says so (`basis` is `unknown`), so a pushed pin never moves back.
 
 The report holds `merged` (whether `new` is a merge commit made by this sync),
 `conflicts` (each `path`, `kind`, the side `kept` and `record`) and `pins` (each `path`, the

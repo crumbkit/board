@@ -224,7 +224,7 @@ fn two_moved_pins_take_the_one_that_descends_from_the_other_without_a_record() {
 }
 
 #[test]
-fn two_moved_pins_where_a_commit_is_missing_take_the_remote_pin_and_record_a_conflict() {
+fn two_moved_pins_where_a_commit_is_missing_take_the_remote_pin_without_a_conflict_record() {
     let mounted = Mounted::new();
     let [old, middle, _] = mounted.commits;
     let missing = ObjectId::from_hex(&"ab".repeat(20)).unwrap();
@@ -235,8 +235,15 @@ fn two_moved_pins_where_a_commit_is_missing_take_the_remote_pin_and_record_a_con
     );
     assert_eq!(pin, mounted.pin(missing));
     assert_eq!(synced.pins[0].basis, PinBasis::Unknown);
-    assert_eq!(synced.conflicts.len(), 1);
-    assert_eq!(synced.conflicts[0].path, "mount.json");
+    assert_eq!(synced.conflicts, Vec::new());
+    // Guarded sync still refuses an unsettled unknown pin.
+    let (_remote, one, two) = pair(&[("mount.json", &mounted.pin(old))]);
+    commit_here(&one, &[("mount.json", &mounted.pin(missing))]);
+    sync(&one, true);
+    let local = commit_here(&two, &[("mount.json", &mounted.pin(middle))]);
+    two.track(local);
+    let refused = guarded(&two).unwrap_err();
+    assert_eq!(refused.code(), board_model::Code::SyncConflicted);
 }
 
 #[test]
@@ -423,7 +430,7 @@ fn record_files(clone: &Scenario) -> std::collections::BTreeMap<String, String> 
 }
 
 #[test]
-fn a_later_conflict_at_an_already_conflicted_path_keeps_the_earlier_record() {
+fn a_later_conflict_at_an_already_conflicted_path_replaces_the_earlier_record() {
     let (_remote, one, two) = pair(&[("a.json", "0")]);
     commit_here(&one, &[("a.json", "1")]);
     sync(&one, true);
@@ -439,11 +446,210 @@ fn a_later_conflict_at_an_already_conflicted_path_keeps_the_earlier_record() {
     let synced = sync(&two, false);
     assert_eq!(synced.conflicts.len(), 1);
     let found = record_files(&two);
-    assert_eq!(found.len(), 2, "{:?}", found.keys());
-    for (path, bytes) in &earlier {
-        assert_eq!(&found[path], bytes);
-    }
+    assert_eq!(found.len(), 1, "{:?}", found.keys());
+    assert!(!found.contains_key(name));
     assert!(found.contains_key(synced.conflicts[0].record.as_str()));
+}
+
+#[test]
+fn a_clean_mount_pin_resolution_removes_a_prior_conflict_receipt_for_that_pin() {
+    let mounted = Mounted::new();
+    let [old, middle, new] = mounted.commits;
+    let (_remote, one, two) = pair(&[("mount.json", &mounted.pin(old))]);
+    let old_receipt = board_model::canonical_json(
+        &Conflict {
+            path: "mount.json".to_owned(),
+            kind: ConflictKind::BothChanged,
+            kept: Side::Remote,
+            base: Some(one.blob(&mounted.pin(old))),
+            local: board_model::Version {
+                blob: Some(one.blob(&mounted.pin(middle))),
+                commit: old,
+                author: "A <a@example.com>".to_owned(),
+            },
+            remote: board_model::Version {
+                blob: Some(one.blob(&mounted.pin(new))),
+                commit: new,
+                author: "B <b@example.com>".to_owned(),
+            },
+        }
+        .to_value(),
+    );
+    commit_here(
+        &one,
+        &[
+            ("mount.json", &mounted.pin(new)),
+            ("conflicts/oldpin.json", old_receipt.as_str()),
+        ],
+    );
+    sync(&one, true);
+    commit_here(
+        &two,
+        &[
+            ("mount.json", &mounted.pin(middle)),
+            ("conflicts/oldpin.json", old_receipt.as_str()),
+        ],
+    );
+    let synced = sync(&two, false);
+    assert_eq!(synced.conflicts, Vec::new());
+    assert_eq!(synced.pins.len(), 1);
+    assert_eq!(synced.pins[0].basis, PinBasis::Descendant);
+    assert!(record_files(&two).is_empty());
+    assert!(!two.workdir().join("conflicts/oldpin.json").exists());
+}
+
+#[test]
+fn a_clean_merge_or_stale_target_removes_prior_conflict_receipts_and_keeps_unrelated_or_malformed_ones()
+ {
+    let (_remote, one, two) = pair(&[("a.json", "0"), ("b.json", "0"), ("c.json", "0")]);
+    // Conflict on a.json and b.json.
+    commit_here(&one, &[("a.json", "1"), ("b.json", "1"), ("c.json", "0")]);
+    sync(&one, true);
+    commit_here(&two, &[("a.json", "2"), ("b.json", "2"), ("c.json", "0")]);
+    sync(&two, true);
+    sync(&one, false);
+    let existing = record_files(&two);
+    assert_eq!(existing.len(), 2);
+    let (a_rec, a_body) = existing
+        .iter()
+        .find(|(_, body)| body.contains("\"a.json\""))
+        .unwrap();
+    let (b_rec, b_body) = existing
+        .iter()
+        .find(|(_, body)| body.contains("\"b.json\""))
+        .unwrap();
+
+    // Clone one edits a.json to a brand new resolved value ("resolved"),
+    // leaves b.json untouched, deletes c.json (adding a stale receipt for it),
+    // and adds a malformed file + a non-conflict JSON file under conflicts/.
+    let stale_c = board_model::canonical_json(
+        &Conflict {
+            path: "c.json".to_owned(),
+            kind: ConflictKind::EditDelete,
+            kept: Side::Local,
+            base: Some(one.blob("0")),
+            local: board_model::Version {
+                blob: Some(one.blob("0")),
+                commit: one.head().unwrap().id,
+                author: "A <a@example.com>".to_owned(),
+            },
+            remote: board_model::Version {
+                blob: None,
+                commit: one.head().unwrap().id,
+                author: "B <b@example.com>".to_owned(),
+            },
+        }
+        .to_value(),
+    );
+    let non_conflict = r#"{"$type": "other/note/v1", "path": "a.json"}"#;
+    commit_here(
+        &one,
+        &[
+            ("a.json", "resolved"),
+            ("b.json", "1"),
+            (a_rec.as_str(), a_body.as_str()),
+            (b_rec.as_str(), b_body.as_str()),
+            ("conflicts/stale-c.json", stale_c.as_str()),
+            ("conflicts/malformed.json", "not json {"),
+            ("conflicts/other.json", non_conflict),
+        ],
+    );
+    sync(&one, true);
+    commit_here(
+        &two,
+        &[
+            ("a.json", "1"),
+            ("b.json", "1"),
+            ("d.json", "added"),
+            (a_rec.as_str(), a_body.as_str()),
+            (b_rec.as_str(), b_body.as_str()),
+        ],
+    );
+    let synced = sync(&two, false);
+    assert_eq!(synced.conflicts, Vec::new());
+    let after = record_files(&two);
+    // a_rec was resolved and stale-c was deleted cleanly -> both removed.
+    assert!(!after.contains_key(a_rec), "{after:?}");
+    assert!(!after.contains_key("conflicts/stale-c.json"), "{after:?}");
+    // b_rec is still unresolved (b.json untouched and still holds remote.blob "1") -> kept.
+    assert!(after.contains_key(b_rec), "{after:?}");
+    // Malformed and non-conflict files under conflicts/ are never deleted.
+    assert_eq!(
+        after.get("conflicts/malformed.json").map(String::as_str),
+        Some("not json {")
+    );
+    assert_eq!(
+        after.get("conflicts/other.json").map(String::as_str),
+        Some(non_conflict)
+    );
+}
+
+#[test]
+fn resolving_a_conflict_by_restoring_the_local_blob_removes_the_receipt_on_next_merge() {
+    let (_remote, one, two) = pair(&[("a.json", "0"), ("b.json", "0")]);
+    commit_here(&one, &[("a.json", "1"), ("b.json", "0")]);
+    sync(&one, true);
+    commit_here(&two, &[("a.json", "2"), ("b.json", "0")]);
+    sync(&two, true);
+    sync(&one, false);
+    let (a_rec, a_body) = only_record(&two);
+    // Clone one resolves by restoring the local blob "2" (which still matches local.blob).
+    commit_here(
+        &one,
+        &[
+            ("a.json", "2"),
+            ("b.json", "0"),
+            (a_rec.as_str(), a_body.as_str()),
+        ],
+    );
+    sync(&one, true);
+    // Clone two edits an unrelated file and merges.
+    commit_here(
+        &two,
+        &[
+            ("a.json", "1"),
+            ("b.json", "changed"),
+            (a_rec.as_str(), a_body.as_str()),
+        ],
+    );
+    let synced = sync(&two, false);
+    assert_eq!(synced.conflicts, Vec::new());
+    assert_eq!(text(&two, "a.json"), "2");
+    assert!(record_files(&two).is_empty());
+}
+
+#[test]
+fn a_clean_text_merge_removes_a_prior_conflict_receipt_for_that_file() {
+    let (_remote, one, two) = pair(&[("daily.md", "a\nb\nc\nd\ne\nf\ng\n")]);
+    commit_here(&one, &[("daily.md", "a\nremote\nc\nd\ne\nf\ng\n")]);
+    sync(&one, true);
+    commit_here(&two, &[("daily.md", "a\nlocal\nc\nd\ne\nf\ng\n")]);
+    sync(&two, true);
+    sync(&one, false);
+    let (rec, body) = only_record(&two);
+    // Both sides now edit non-overlapping ends so the text merges cleanly.
+    commit_here(
+        &one,
+        &[
+            ("daily.md", "a\nremote\nc\nd\ne\nf\ng\nphone\n"),
+            (rec.as_str(), body.as_str()),
+        ],
+    );
+    sync(&one, true);
+    commit_here(
+        &two,
+        &[
+            ("daily.md", "agent\na\nremote\nc\nd\ne\nf\ng\n"),
+            (rec.as_str(), body.as_str()),
+        ],
+    );
+    let synced = sync(&two, false);
+    assert_eq!(synced.conflicts, Vec::new());
+    assert_eq!(
+        text(&two, "daily.md"),
+        "agent\na\nremote\nc\nd\ne\nf\ng\nphone\n"
+    );
+    assert!(record_files(&two).is_empty());
 }
 
 /// Two clones that edit `a.json`, the first pushed: the second is left

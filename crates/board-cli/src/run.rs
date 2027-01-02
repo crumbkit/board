@@ -4,18 +4,19 @@ use std::ffi::OsString;
 use std::io::Read;
 
 use board_model::{
-    BINARY_NAME, CapabilityName, Code, DISPLAY_NAME, Fields, LogicalPath, Malformation, Next,
-    PathError, Refusal,
+    BINARY_NAME, CapabilityName, Code, DISPLAY_NAME, Fields, LogicalPath, PathError, Refusal,
 };
 pub(crate) use board_ops::entered;
-use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins, PutError};
+use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins};
 use board_plugin::Target;
 
 mod checkout;
+mod conflicts;
 mod foreign;
 mod history;
 mod lookup;
 mod mount;
+mod paths;
 mod putting;
 mod remove;
 mod repo;
@@ -46,8 +47,10 @@ use crate::graft;
 use crate::render::{self, Printer};
 use crate::report::Output;
 use crate::stdin::{Input, call, put};
+use conflicts::ConflictsCommand;
 use foreign::ForeignCommand;
 use mount::MountCommand;
+pub(crate) use paths::{file_path, read, read_folder};
 use repo::RepoCommand;
 use reread::{ask, reread};
 pub use traced::Traced;
@@ -230,6 +233,9 @@ Examples:
   board sync
   board sync --no-push")]
     Sync(syncing::Syncing),
+    /// List or clear sync conflict records.
+    #[command(subcommand, after_help = conflicts::HELP)]
+    Conflicts(ConflictsCommand),
     /// Work with mounts.
     #[command(subcommand, after_help = mount::HELP)]
     Mount(MountCommand),
@@ -571,6 +577,7 @@ fn command(
         Command::Put(putting) => put(board, printer, prefix, putting, stdin),
         Command::Rm(asked) => remove::remove(board, printer, (prefix, cache), asked),
         Command::Sync(asked) => syncing::run(board, printer, &asked),
+        Command::Conflicts(asked) => conflicts::run(board, printer, prefix, asked),
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
         Command::Foreign(asked) => foreign::run(board, printer, context, prefix, asked),
@@ -609,98 +616,7 @@ fn command(
     }
 }
 
-/// `given` read from `prefix`, which a relative path needs to be a logical
-/// path, or a refusal naming `given` as typed. A refused `..` that stays at
-/// or below `/` hints the absolute path it meant.
-pub(crate) fn read(
-    prefix: Option<&Prefix>,
-    given: &Given,
-    name: &str,
-) -> Result<LogicalPath, Box<Refusal>> {
-    let text = given.0.as_str();
-    let from = match prefix {
-        Some(prefix) if !text.starts_with('/') => prefix.clone(),
-        _ => Ok(LogicalPath::root()),
-    };
-    let from = from.map_err(|error| Box::new(plain(error.code(), &error)))?;
-    from.join(text)
-        .map_err(|PathError::Malformed { reason, .. }| {
-            let dots = reason == Malformation::DotSegment;
-            let unsupported = dots.then_some(", which Board does not support");
-            let unsupported = unsupported.unwrap_or_default();
-            let message =
-                format!("path {text:?}, read from {from}, is refused: {reason}{unsupported}");
-            let meant = dots.then(|| climbed(&from, text)).flatten();
-            let step = meant.map_or_else(
-                || Next::Help(name.split(' ').map(str::to_owned).collect()),
-                |meant| Next::Hint(format!("use {meant} for {text}")),
-            );
-            Box::new(plain(Code::CliUsage, &message).with_steps(vec![step]))
-        })
-}
-
-/// The folder `--new` names, read from `prefix` without its trailing `/`,
-/// or a refusal when it has none or two.
-pub(crate) fn read_folder(
-    prefix: Option<&Prefix>,
-    given: &Given,
-) -> Result<LogicalPath, Box<Refusal>> {
-    let folder = read(prefix, given, "put")?;
-    if given.0.ends_with('/') {
-        Ok(folder)
-    } else {
-        Err(Box::new(PutError::NotAFolder { folder }.refusal()))
-    }
-}
-
-/// `text` read from `from` with each `.` and `..` resolved, for a hint only,
-/// or `None` when it climbs above `/` or is malformed for another reason.
-fn climbed(from: &LogicalPath, text: &str) -> Option<LogicalPath> {
-    let mut segments: Vec<&str> = from.segments().collect();
-    for segment in text.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => drop(segments.pop()?),
-            segment => segments.push(segment),
-        }
-    }
-    format!("/{}", segments.join("/")).parse().ok()
-}
-
 /// A refusal with the hint for its code.
 pub(crate) fn plain(code: Code, message: &dyn std::fmt::Display) -> Refusal {
     Refusal::new(code, message, &Fields::default())
-}
-
-/// The file `given` names for `name`, put or rm, read from `prefix`, or a
-/// refusal when it ends in `/`, which names a folder. `rm -r` removes a
-/// folder, so with `recursive` a trailing `/` is read as any path's is.
-pub(crate) fn file_path(
-    prefix: Option<&Prefix>,
-    given: &Given,
-    name: &str,
-    recursive: bool,
-) -> Result<LogicalPath, Box<Refusal>> {
-    let Some(folder) = given.0.strip_suffix('/').filter(|_| !recursive) else {
-        return read(prefix, given, name);
-    };
-    let message = format!("{name}'s path {} ends in /, which names a folder", given.0);
-    let named = if name == "rm" { folder } else { &given.0 };
-    let refusal = plain(Code::CliUsage, &message);
-    let refusal = match (name, board_model::command::word(named)) {
-        ("rm", Some(_)) => refusal.with_steps(vec![
-            Next::Hint("leave out the slash to remove a file".to_owned()),
-            Next::Run(vec!["rm".to_owned(), "-r".to_owned(), folder.to_owned()]),
-        ]),
-        ("rm", None) => refusal.with_hint(
-            "leave out the slash to remove a file, or run board rm with -r and the folder to remove it",
-        ),
-        (_, Some(given)) => refusal.with_hint(format!(
-            "use `--new {given}` to add a record in it, or leave out the slash to write a file"
-        )),
-        (_, None) => refusal.with_hint(
-            "give the folder to --new to add a record in it, or leave out the slash to write a file",
-        ),
-    };
-    Err(Box::new(refusal))
 }

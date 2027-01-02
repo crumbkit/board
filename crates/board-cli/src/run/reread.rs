@@ -7,6 +7,7 @@ use std::io::Read;
 use board_model::Refusal;
 use board_ops::Board;
 
+use super::conflicts::ConflictsCommand;
 use super::mount::MountCommand;
 use super::putting::{Checking, credentials};
 use super::{Command, Putting, Traced, run_traced};
@@ -79,6 +80,7 @@ pub(super) fn ask(
     }
     if let Command::Put(_)
     | Command::Rm(_)
+    | Command::Conflicts(ConflictsCommand::Clear { .. })
     | Command::Mount(MountCommand::Add { .. })
     | Command::Repo(_) = command
     {

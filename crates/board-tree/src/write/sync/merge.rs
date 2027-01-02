@@ -83,8 +83,8 @@ pub enum PinBasis {
     Descendant,
     /// Neither descends from the other, so the remote was taken.
     Unrelated,
-    /// Ancestry could not be read, so the remote pin was taken and a
-    /// conflict recorded.
+    /// Ancestry could not be read, so the remote pin was taken without
+    /// recording a conflict.
     Unknown,
 }
 
@@ -275,7 +275,7 @@ impl Merge<'_> {
                 return Ok(Some(remote));
             }
             (Some(local), Some(remote)) => {
-                if let Some(taken) = self.pin(path, base, local, remote)? {
+                if let Some(taken) = self.pin(path, local, remote)? {
                     return Ok(Some(taken));
                 }
                 if let Some(merged) = self.text(path, base, local, remote)? {
@@ -413,13 +413,7 @@ impl Merge<'_> {
 
     /// The pin to keep when `local` and `remote` are mount pointers that
     /// differ only in their commit.
-    fn pin(
-        &mut self,
-        path: &str,
-        base: Option<Slot>,
-        local: Slot,
-        remote: Slot,
-    ) -> Result<Option<Slot>, GitError> {
+    fn pin(&mut self, path: &str, local: Slot, remote: Slot) -> Result<Option<Slot>, GitError> {
         if !can_hold_pointer(path) {
             return Ok(None);
         }
@@ -452,19 +446,6 @@ impl Merge<'_> {
             taken,
             basis,
         });
-        if basis == PinBasis::Unknown {
-            // The machine that pushed the remote pin had its commit, and
-            // the local pin may be an ancestor of it, so the remote pin
-            // stands and the choice is left on record.
-            self.conflicts.push(Conflict {
-                path: path.to_owned(),
-                base: base.and_then(Slot::blob),
-                kind: ConflictKind::BothChanged {
-                    local: local.object(),
-                    remote: remote.object(),
-                },
-            });
-        }
         Ok(Some(match taken {
             Side::Local => local,
             Side::Remote => remote,
