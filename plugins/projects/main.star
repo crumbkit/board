@@ -5,7 +5,7 @@
 # the project.
 
 load("read.star", "TYPE", "find", "lineage", "logical", "ordered", "projects")
-load("belongs.star", "counts", "gather", "scan")
+load("belongs.star", "counts", "gather", "prefetch", "records_by_paths", "scan")
 load("write.star", "free", "parent", "project_path", "reason", "repositories", "root_tasks")
 
 def summary(found, held):
@@ -24,11 +24,13 @@ def summary(found, held):
 
 def list(input):
     found = projects()
-    scanned = scan()
+    scanned = scan(for_list = True)
+    order = ordered(found)
+    prefetched = prefetch(scanned, [found["projects"][path] for path, _ in order], for_list = True)
     rows = []
-    for path, depth in ordered(found):
+    for path, depth in order:
         held = found["projects"][path]
-        gathered = gather(scanned, held)
+        gathered = gather(scanned, held, prefetched = prefetched, for_list = True)
         row = summary(found, held)
         row["depth"] = depth
         row["counts"] = counts(gathered, len(found["children"].get(path, [])))
@@ -51,11 +53,12 @@ def show(input):
     record = board.get(held["path"])
     shown["body"] = (record["prose"] if record != None else None) or ""
     children = []
-    for path in found["children"].get(held["path"], []):
-        child = found["projects"][path]
-        tallied = counts(gather(scanned, child), 0)
+    child_projects = [found["projects"][path] for path in found["children"].get(held["path"], [])]
+    child_prefetched = prefetch(scanned, child_projects, for_list = True) if child_projects else None
+    for child in child_projects:
+        tallied = counts(gather(scanned, child, prefetched = child_prefetched, for_list = True), 0)
         children.append({
-            "path": path,
+            "path": child["path"],
             "name": child["name"],
             "title": child["body"]["title"],
             "status": child["body"]["status"],
@@ -158,15 +161,18 @@ def check(input):
         for task in held[path]["body"].get("tasks", []):
             listing.setdefault(logical(held[path]["board"], task), []).append(path)
     parented = []
+    listed_tasks = records_by_paths(listing.keys(), ["parent"]) if listing else {}
     for task in sorted(listing):
-        record = board.get(task)
+        record = listed_tasks.get(task)
+        if record == None:
+            record = board.get(task)
         if record != None and type(record["body"]) == "dict" and "parent" in record["body"]:
             parented.extend([{"project": project, "task": task} for project in listing[task]])
     findings = {
         "folders": folders(held),
         "project_tasks": [
             row["path"]
-            for row in board.records(type = "tasks/task/v2")
+            for row in board.records(type = "tasks/task/v2", fields = ["kind"])
             if type(row["body"]) == "dict" and row["body"].get("kind") == "project"
         ],
         "parented": parented,
@@ -187,7 +193,7 @@ def folders(held):
     """The folders under /projects/ in this board's own tree that hold a
     record and have no project record."""
     names = {}
-    for row in board.records(under = "/projects"):
+    for row in board.records(under = "/projects", fields = []):
         rest = row["path"][len("/projects/"):]
         if row["repo"] == "worktree" and "/" in rest:
             names[rest.split("/")[0]] = True
