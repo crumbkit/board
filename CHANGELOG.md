@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.11.0 (2027-01-02)
+
+### Breaking
+
+- The unused built-in `ask` and `lead` plugins are removed (#828).
+
+### Other changes
+
+- The local search index moves to version 48 (#831), adding a covering
+  `refs_target` index on `refs (target)` so reverse-reference queries no
+  longer scan the full `refs` table. The first command on each board rebuilds
+  the index once.
+- `board projects list` projects only required fields and batches incoming
+  referrer reads so large boards with mounted repositories stay well under
+  the 32 MiB Starlark host-data limit (#830), and accepts optional `--local`
+  and `--board <mount>` scope filters (#833).
+- `board sync` no longer writes `board/conflict/v1` receipts when a mount
+  pointer's ancestry is transiently unknown (`PinBasis::Unknown`), prunes
+  superseded and stale conflict receipts during sync, and `board conflicts
+  list` / `board conflicts clear` inspect and clear remaining receipts (#832).
+- Opening a board ignores unknown top-level fields in `.board/board.json`
+  with a warning for forward compatibility (#826).
+- Internal test suite cleanup with no change in behaviour (#827, #829).
+
 ## 0.10.0 (2027-01-01)
 
 ### Other changes
