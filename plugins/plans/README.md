@@ -152,8 +152,6 @@ those stored under its folder. `/projects/garden` and `/projects/garden.md`
 are one context. `--by <local_ id>` keeps those that session asked or
 joined: those whose `by` or `also_by` names it. A question whose asker
 names no session is never kept. `total` counts what the filters keep.
-The `ask` plugin's skill puts these questions to the owner and records
-the answers.
 
 The questions come grouped by `project`, the folder above the question's
 `questions/`, or the first record its refs name when it lies at its board's

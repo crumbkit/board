@@ -36,16 +36,24 @@ mod tests {
         mod tasks;
         mod workflow;
 
-        /// Board no longer ships the map, service-map, places, schedules and
-        /// foreign plugins, so no build has them built in and no skill of
-        /// theirs ships; a plugin Board still ships, such as tasks, is built
-        /// in.
+        /// Board no longer ships the map, service-map, places, schedules,
+        /// foreign, ask and lead plugins, so no build has them built in and
+        /// no skill of theirs ships; a plugin Board still ships, such as
+        /// tasks, is built in.
         #[test]
         fn no_build_has_the_removed_plugins_and_one_still_shipped_is_built_in() {
             let names: Vec<String> = (board_ops::BUILT_IN.0.iter())
                 .map(|plugin| plugin.manifest().name.as_str().to_owned())
                 .collect();
-            for removed in ["map", "service-map", "places", "schedules", "foreign"] {
+            for removed in [
+                "map",
+                "service-map",
+                "places",
+                "schedules",
+                "foreign",
+                "ask",
+                "lead",
+            ] {
                 assert!(
                     !names.iter().any(|name| name == removed),
                     "{removed} is built in"
