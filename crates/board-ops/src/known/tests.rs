@@ -274,7 +274,7 @@ fn a_known_board_that_is_there_but_cannot_be_opened_is_named_and_not_read_as_no_
     let broken = Scenario::new();
     broken.write(
         ".board/board.json",
-        Item::File(r#"{"$type": "board/config/v1", "later_field": 1}"#),
+        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": 1}"#),
     );
     let unmounted = Scenario::new();
     let xdg = listing(&[&broken, &board]);
@@ -1054,7 +1054,7 @@ fn the_opened_board_and_boards_that_cannot_be_opened_or_are_no_board_are_left_ou
     let broken = Scenario::new();
     broken.write(
         ".board/board.json",
-        Item::File(r#"{"$type": "board/config/v1", "later_field": 1}"#),
+        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": 1}"#),
     );
     let gone = Scenario::new();
     let nowhere = own.workdir().join("nowhere");

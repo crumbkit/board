@@ -21,9 +21,21 @@ pub use open::OpenError;
 use open::{CONFIG_PATH, config_problem, parse_config};
 pub(crate) use open::{config_file, read_config};
 
+/// The top-level fields this version of Board recognises in `.board/board.json`.
+const KNOWN_CONFIG_FIELDS: &[&str] = &[
+    "$type",
+    "commit_on_put",
+    "plugins",
+    "plugin_paths",
+    "store",
+    "min_board",
+    "types",
+    "refuse",
+    "leave_out",
+];
+
 /// `.board/board.json`, a `board/config/v1`, `v2` or `v3` record.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Config {
     #[serde(rename = "$type")]
     _tag: IgnoredAny,
@@ -56,6 +68,10 @@ pub struct Config {
     /// The degraded entries `check` leaves out; only a `board/config/v3` holds it.
     #[serde(default)]
     pub leave_out: Vec<Refuse>,
+    /// Unknown top-level fields present in `.board/board.json` that this
+    /// version of Board ignored on open, sorted and deduplicated.
+    #[serde(skip)]
+    pub unknown_fields: Vec<String>,
 }
 
 /// The object store a board uploads large and binary files to.
@@ -92,20 +108,23 @@ impl Config {
         listed::listed(&self.refuse, code, path)
     }
 
-    /// Whether `value` is a configuration Board reads: a `board/config`
-    /// record that [`Config::from_value`] admits.
+    /// Whether `value` is a strictly valid configuration for this Board: a
+    /// `board/config` record that [`Config::from_value`] admits and whose
+    /// top-level fields are all known to this version of Board.
     pub(crate) fn holds(value: &Value) -> bool {
         (value.get("$type").and_then(Value::as_str)).is_some_and(board_model::is_config_type)
-            && Self::from_value(value).is_some()
+            && Self::from_value(value).is_some_and(|config| config.unknown_fields.is_empty())
     }
 
-    /// The configuration a parsed `board/config` record holds. A plugin
+    /// The configuration a parsed `board/config` record holds. Unknown
+    /// top-level fields are accepted and recorded in `unknown_fields` so older
+    /// Boards can still open boards configured by newer versions. A plugin
     /// enabled twice is refused, and so are duplicate `plugin_paths`,
     /// `plugin_paths` naming `/` or anything under `/.board`, a `refuse` list
     /// in a v1 record, a `leave_out` list before v3 and a `leave_out` entry
     /// with no paths.
     pub(crate) fn from_value(value: &Value) -> Option<Self> {
-        let config = Self::deserialize(value).ok()?;
+        let mut config = Self::deserialize(value).ok()?;
         let v3 = value["$type"] == board_model::CONFIG_V3_TYPE;
         let unfit = |entry: &Refuse| !v3 || entry.paths.as_ref().is_none_or(Vec::is_empty);
         if (value["$type"] == board_model::CONFIG_TYPE && !config.refuse.is_empty())
@@ -131,7 +150,20 @@ impl Config {
         let mut pack_paths: Vec<&LogicalPath> = config.plugin_paths.iter().collect();
         pack_paths.sort();
         pack_paths.dedup();
-        (pack_paths.len() == config.plugin_paths.len()).then_some(config)
+        if pack_paths.len() != config.plugin_paths.len() {
+            return None;
+        }
+        if let Some(object) = value.as_object() {
+            let mut unknown: Vec<String> = object
+                .keys()
+                .filter(|key| !KNOWN_CONFIG_FIELDS.contains(&key.as_str()))
+                .cloned()
+                .collect();
+            unknown.sort();
+            unknown.dedup();
+            config.unknown_fields = unknown;
+        }
+        Some(config)
     }
 }
 
@@ -421,6 +453,12 @@ impl Board {
 
     pub fn config(&self) -> &Config {
         &self.config
+    }
+
+    /// Unknown top-level fields in `.board/board.json` ignored by this version
+    /// of Board on open, sorted and deduplicated.
+    pub fn unknown_config_fields(&self) -> &[String] {
+        &self.config.unknown_fields
     }
 
     /// The `types` that `location`'s board gives its files, overlaid with

@@ -437,7 +437,7 @@ fn run_command(
     board.build_in(context.built_in.0);
     board.with_user_plugins(graft::user_plugins(context));
     if let Err(refusal) = ask(&mut board, context, &cli.command) {
-        return render::refused(printer, *refusal);
+        return warn_unknown_config(&board, render::refused(printer, *refusal));
     }
     traced.prefix = prefix.as_ref().map(|prefix| match prefix {
         Ok(path) => path.to_string(),
@@ -455,6 +455,23 @@ fn run_command(
         None => command(cli.command, &board, context, printer, prefix, from, stdin),
     };
     traced.trace.extend(board.take_trace());
+    warn_unknown_config(&board, output)
+}
+
+/// Appends one escaped stderr warning when `board`'s `.board/board.json` held
+/// unknown top-level fields ignored by this version of Board.
+fn warn_unknown_config(board: &Board, mut output: Output) -> Output {
+    let fields = board.unknown_config_fields();
+    if !fields.is_empty() {
+        if !output.stderr.is_empty() && !output.stderr.ends_with(b"\n") {
+            output.stderr.push(b'\n');
+        }
+        let line = render::warning_line(&format!(
+            ".board/board.json contains unknown field(s) ignored by this version of Board: {} (upgrade Board to use them)",
+            fields.join(", ")
+        ));
+        output.stderr.extend(format!("{line}\n").into_bytes());
+    }
     output
 }
 
@@ -490,12 +507,16 @@ fn describe(
     let (tool, notes, view, board) =
         crate::describe::grafted(arguments, context, target, view, traced);
     let printer = Printer { view };
-    match &cli.command {
+    let output = match &cli.command {
         Command::Commands(command) => crate::describe::commands(printer, &tool, command, notes),
         Command::Schemas(command) => {
             crate::describe::schemas(printer, &tool, command, notes, context, board.as_deref())
         }
         _ => unreachable!("run passes only commands and schemas"),
+    };
+    match board.as_deref() {
+        Some(board) => warn_unknown_config(board, output),
+        None => output,
     }
 }
 

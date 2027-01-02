@@ -189,8 +189,8 @@ pub(crate) fn judge_with(
         Content::Schema { value } => Ok(Some(Schema::compile(value.clone())?)),
         Content::Record {
             record_type, value, ..
-        } if is_config_type(record_type.as_str()) => Config::from_value(value)
-            .map(|_| None)
+        } if is_config_type(record_type.as_str()) => Config::holds(value)
+            .then_some(None)
             .ok_or(Fault::Code(Code::ConfigInvalid)),
         Content::Record {
             record_type, value, ..

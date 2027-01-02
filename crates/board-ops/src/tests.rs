@@ -253,12 +253,17 @@ fn a_board_directory_spelled_in_another_case_is_no_board() {
 #[test]
 fn a_board_json_board_cannot_read_is_invalid() {
     for bad in [
-        r#"{"$type": "board/config/v1", "colour": "red"}"#,
         r#"{"$type": "board/config/v4"}"#,
         r#"{"$type": "lr/task/v1"}"#,
+        r#"{"$type": "board/config/v1", "commit_on_put": 1}"#,
         r#"{"$type": "board/config/v1", "plugins": [1]}"#,
         r#"{"$type": "board/config/v1", "plugins": ["Tasks"]}"#,
         r#"{"$type": "board/config/v1", "plugins": ["tasks", "notes", "tasks"]}"#,
+        r#"{"$type": "board/config/v1", "plugin_paths": ["/"]}"#,
+        r#"{"$type": "board/config/v1", "plugin_paths": ["/.board/packs"]}"#,
+        r#"{"$type": "board/config/v1", "plugin_paths": ["/packs", "/packs"]}"#,
+        r#"{"$type": "board/config/v1", "refuse": [{"code": "board::ref::dangling"}]}"#,
+        r#"{"$type": "board/config/v1", "store": {"backend": "directory", "location": "x", "extra": 1}}"#,
         "{",
     ] {
         let scenario = Scenario::new();
@@ -275,6 +280,7 @@ fn a_board_json_board_cannot_read_is_invalid() {
     );
     let board = open(&scenario);
     assert!(!board.config().commit_on_put);
+    assert_eq!(board.unknown_config_fields(), Vec::<String>::new());
     let plugins: Vec<&str> = board
         .config()
         .plugins
@@ -282,6 +288,91 @@ fn a_board_json_board_cannot_read_is_invalid() {
         .map(board_model::PluginName::as_str)
         .collect();
     assert_eq!(plugins, ["tasks", "notes"]);
+}
+
+#[test]
+fn a_board_json_with_unknown_top_level_fields_opens_and_reads_while_put_and_check_refuse_it() {
+    let scenario = board();
+    let config = r#"{
+        "$type": "board/config/v1",
+        "commit_on_put": false,
+        "zebra_feature": {"nested": true},
+        "future_feature": ["a"],
+        "unknown_fields": ["not-special"]
+    }"#;
+    scenario
+        .write(".board/board.json", Item::File(config))
+        .write("work/notes.md", Item::File("# hello"));
+
+    let opened = open(&scenario);
+    assert!(!opened.config().commit_on_put);
+    assert_eq!(
+        opened.unknown_config_fields(),
+        ["future_feature", "unknown_fields", "zebra_feature"]
+    );
+    assert_eq!(
+        opened.get(&path("/work/notes.md")).unwrap().bytes,
+        b"# hello"
+    );
+    let listed = opened.ls(&path("/work"), None).unwrap();
+    assert_eq!(listed.listed.len(), 1);
+    assert!(matches!(
+        &listed.listed[0],
+        crate::Listed::Entry { name, .. } if name == "notes.md"
+    ));
+
+    // Strict validation on `put` and `check` still refuses unknown fields.
+    let value: serde_json::Value = serde_json::from_str(config).unwrap();
+    assert!(!crate::board::Config::holds(&value));
+    let refused = opened
+        .put(
+            &path("/.board/board"),
+            crate::Expect::Any,
+            config.as_bytes(),
+        )
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::ConfigInvalid);
+    assert_eq!(
+        status(&scenario, ".board/board.json"),
+        Status::Degraded(Code::ConfigInvalid)
+    );
+}
+
+#[test]
+fn a_mounted_sub_board_with_unknown_config_fields_opens_cleanly_from_its_parent() {
+    let scenario = board();
+    let mounted = Scenario::new();
+    let sub_config = r#"{
+        "$type": "board/config/v1",
+        "future_pack_setting": ["x"],
+        "types": [{"paths": ["notes/*.md"], "type": "lr/note/v1"}]
+    }"#;
+    let commit = mounted.commit(&[
+        (".board/board.json", sub_config),
+        (
+            ".board/types/lr/note/v1.schema.json",
+            r#"{"type": "object"}"#,
+        ),
+        ("notes/a.md", "---\n---\n# sub note"),
+    ]);
+    mounted.write(".board/board.json", Item::File(sub_config));
+    scenario.write("repos/sub.json", Item::File(&mount_of(&mounted, commit)));
+
+    let parent = open(&scenario);
+    assert_eq!(parent.unknown_config_fields(), Vec::<String>::new());
+    assert_eq!(
+        parent.get(&path("/repos/sub/notes/a.md")).unwrap().bytes,
+        b"---\n---\n# sub note"
+    );
+    let listed = parent.ls(&path("/repos/sub/notes"), None).unwrap();
+    assert_eq!(listed.listed.len(), 1);
+    assert!(matches!(
+        &listed.listed[0],
+        crate::Listed::Entry { name, .. } if name == "a.md"
+    ));
+
+    let child = Board::open(mounted.workdir(), None).unwrap();
+    assert_eq!(child.unknown_config_fields(), ["future_pack_setting"]);
 }
 
 #[test]

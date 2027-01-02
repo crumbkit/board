@@ -121,3 +121,47 @@ fn refused_naming_the_field(floor: &str) {
         "{error}"
     );
 }
+
+#[test]
+fn unknown_top_level_config_fields_open_and_warn_on_stderr_while_min_board_and_check_stay_strict() {
+    let home = tempfile::tempdir().unwrap();
+    let scenario = Scenario::board();
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{"$type": "board/config/v1", "min_board": {"version": "1.0.0"}, "future_key": ["v"]}"#,
+        ),
+    );
+    scenario.write("notes/a.md", Item::File("# readable\n"));
+    scenario.identified();
+
+    let got = run(&scenario, home.path(), &["get", "--json", "/notes/a.md"]);
+    assert!(got.status.success(), "{got:?}");
+    let body: serde_json::Value = serde_json::from_slice(&got.stdout).unwrap();
+    assert_eq!(body["schema"], "board/get-report/v2");
+    assert_eq!(body["data"][0]["location"]["display"], "/notes/a.md");
+    assert_eq!(body["data"][0]["text"], "# readable\n");
+    let stderr = String::from_utf8(got.stderr).unwrap();
+    assert_eq!(
+        stderr,
+        "warning: .board/board.json contains unknown field(s) ignored by this version of Board: future_key (upgrade Board to use them)\n"
+    );
+
+    let checked = run(&scenario, home.path(), &["check", "--json"]);
+    assert_eq!(checked.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert!(
+        report["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["path"] == ".board/board.json"
+                && entry["code"] == "board::config::invalid"),
+        "{report}"
+    );
+
+    let put = put(&scenario, home.path());
+    assert_eq!(put.status.code(), Some(1));
+    let error: serde_json::Value = serde_json::from_slice(&put.stdout).unwrap();
+    assert_eq!(error["code"], "board::config::board_too_old");
+}
